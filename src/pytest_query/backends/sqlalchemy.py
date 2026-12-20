@@ -3,9 +3,7 @@ on every thread."""
 
 from __future__ import annotations
 
-import threading
-import weakref
-from collections import Counter
+import os
 
 from .. import capture
 from ..query import Table
@@ -25,26 +23,21 @@ def install() -> bool:
 def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     if not capture._active:
         return
-    capture.record(statement, parameters, executemany, _database(conn.engine), outer_frame=_awaiting_frame())
+    capture.record(statement, parameters, executemany, database_name(conn.engine.url), outer_frame=_awaiting_frame())
 
 
-_names: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # engine => its name
-_names_taken: Counter = Counter()
-_names_lock = threading.Lock()
-
-
-def _database(engine) -> str:
-    """A name for each engine: its database, or driver for an in-memory one,
-    with #2, #3... for later engines of the same name, so two engines'
-    queries are never one database's."""
-    with _names_lock:
-        name = _names.get(engine)
-        if name is None:
-            base = engine.url.database or engine.url.drivername
-            _names_taken[base] += 1
-            count = _names_taken[base]
-            name = _names[engine] = base if count == 1 else f"{base}#{count}"
-        return name
+def database_name(url) -> str:
+    """The database a URL reaches, by its name and host: every engine on it
+    (execution_options() copies, a fresh engine per test) is one database,
+    with the same short name each run. All in-memory SQLite is ":memory:"."""
+    database = url.database
+    if not database or database == ":memory:":
+        return ":memory:" if url.get_backend_name() == "sqlite" else url.get_backend_name()
+    if url.get_backend_name() == "sqlite":
+        return os.path.basename(database)
+    if url.host is None:
+        return database
+    return f"{database}@{url.host}" + (f":{url.port}" if url.port else "")
 
 
 def _awaiting_frame():

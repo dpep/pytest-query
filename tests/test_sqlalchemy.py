@@ -159,13 +159,30 @@ def test_asyncio_queries_have_call_sites():
     assert queries[0].source.endswith(" in lookup")
 
 
-def test_each_engine_is_its_own_database():
-    engines = [create_engine("sqlite://"), create_engine("sqlite://")]
-    with assert_no_n_plus_one(), capture_queries() as queries:
-        for engine in engines:
-            with engine.connect() as conn:
+def test_engines_on_one_database_are_one_database(tmp_path):
+    url = f"sqlite:///{tmp_path}/app.db"
+    engine = create_engine(url)
+    with assert_n_plus_one(), capture_queries() as queries:
+        for i in range(2):  # execution_options() gives an Engine that shares the pool
+            with engine.execution_options(logging_token=f"t{i}").connect() as conn:
                 conn.execute(text("SELECT 1")).all()
-    first, second = queries
-    assert first.database.startswith("sqlite")
-    assert second.database.startswith("sqlite")
-    assert first.database != second.database
+        with create_engine(url).connect() as conn:  # and so does a fresh engine on the same URL
+            conn.execute(text("SELECT 1")).all()
+    assert {q.database for q in queries} == {"app.db"}
+
+
+@pytest.mark.parametrize(
+    ("url", "name"),
+    [
+        ("sqlite://", ":memory:"),
+        ("sqlite:////var/data/app.db", "app.db"),
+        ("postgresql+psycopg://me:secret@db.internal:5433/shop", "shop@db.internal:5433"),
+        ("postgresql://localhost/shop", "shop@localhost"),
+    ],
+)
+def test_database_names_are_short_and_stable(url, name):
+    from sqlalchemy.engine import make_url
+
+    from pytest_query.backends.sqlalchemy import database_name
+
+    assert database_name(make_url(url)) == name
