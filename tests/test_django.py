@@ -335,6 +335,10 @@ def test_refusals():
         assert_only_queries("users", matching="x")
     with pytest.raises(ValueError, match=r"on needs at least one"):
         assert_no_n_plus_one(on=[])
+    with pytest.raises(ValueError, match=r"takes its targets as on=: assert_n_plus_one\(on=\['users', User\]\)"):
+        assert_n_plus_one("users", User)
+    with pytest.raises(ValueError, match=r"assert_no_n_plus_one\(on='users'\)"):
+        assert_no_n_plus_one("users")
     with pytest.raises(TypeError, match=r"expected a compiled regex or str"):
         assert_queries(matching=1)
     with pytest.raises(TypeError, match=r"expected a table name or model"):

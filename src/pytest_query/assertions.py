@@ -16,7 +16,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from types import TracebackType
-from typing import Any, TypeAlias, TypeVar, cast
+from typing import Any, Never, TypeAlias, TypeVar, cast
 
 from . import formatter as F
 from .capture import capture
@@ -114,18 +114,19 @@ def assert_no_writes(*targets: Target, matching: Pattern | None = None) -> _Quer
 
 
 def assert_n_plus_one(
-    *,
+    *targets: Never,
     on: Target | Collection[Target] | None = None,
     exclude: Target | Collection[Target] | None = None,
     matching: Pattern | None = None,
 ) -> _NPlusOneAssertion:
     """The block runs the same read two or more times from the same call
     stack: an N+1. Pins a known N+1, so its fix gets noticed."""
+    _refuse_positional("assert_n_plus_one", targets)
     return _NPlusOneAssertion("assert_n_plus_one", on=on, exclude=exclude, matching=matching, negate=False)
 
 
 def assert_no_n_plus_one(
-    *,
+    *targets: Never,
     on: Target | Collection[Target] | None = None,
     exclude: Target | Collection[Target] | None = None,
     matching: Pattern | None = None,
@@ -133,6 +134,7 @@ def assert_no_n_plus_one(
     """The block has no N+1. ``on`` narrows to N+1s touching these targets,
     ``exclude`` leaves out the ones touching these, and ``matching`` narrows
     by SQL."""
+    _refuse_positional("assert_no_n_plus_one", targets)
     return _NPlusOneAssertion("assert_no_n_plus_one", on=on, exclude=exclude, matching=matching, negate=True)
 
 
@@ -527,6 +529,13 @@ def _phrase(count) -> str:
 
 
 # --- N+1 -----------------------------------------------------------------
+
+
+def _refuse_positional(name, targets):
+    if targets:
+        written = ", ".join(t.__name__ if isinstance(t, type) else repr(t) for t in targets)
+        on = written if len(targets) == 1 else f"[{written}]"
+        raise ValueError(f"{name} takes its targets as on=: {name}(on={on})")
 
 
 class _NPlusOneAssertion(_Assertion):
