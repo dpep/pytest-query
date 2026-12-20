@@ -7,7 +7,9 @@ import os
 import weakref
 
 from .. import capture
-from ..query import Table
+from ..query import Table, hide_own_errors
+
+__tracebackhide__ = hide_own_errors
 
 
 def install() -> bool:

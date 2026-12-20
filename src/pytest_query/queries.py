@@ -6,7 +6,9 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import overload
 
-from .query import Pattern, Query, Target, table
+from .query import Pattern, Query, TableTarget, hide_own_errors, table
+
+__tracebackhide__ = hide_own_errors
 
 __all__ = ["Queries"]
 
@@ -58,7 +60,7 @@ class Queries(Sequence[Query]):
     def writes(self) -> Queries:
         return Queries([q for q in self._queries if q.is_write], writes=True)
 
-    def touching(self, target: Target) -> Queries:
+    def touching(self, target: TableTarget) -> Queries:
         """Queries on a table name or model."""
         t = table(target)
         return self._narrow(q for q in self._queries if q.touches(t, writes=self._writes))

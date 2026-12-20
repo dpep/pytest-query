@@ -5,7 +5,9 @@ installed) for N+1 detection."""
 from __future__ import annotations
 
 from .. import capture
-from ..query import Table
+from ..query import Table, hide_own_errors
+
+__tracebackhide__ = hide_own_errors
 
 
 def install() -> bool:
