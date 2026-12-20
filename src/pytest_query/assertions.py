@@ -173,7 +173,9 @@ def _range(value) -> tuple[int, int | None] | None:
 class _Assertion(contextlib.ContextDecorator):
     def __call__(self, func: _F) -> _F:
         """As a decorator, each call of func is its own block, checked when
-        the call returns: for a generator, when it is exhausted."""
+        the call returns, or a generator finishes. A block counts every query
+        made while it is open, so an outer call's block also counts its
+        recursive calls' queries, and other threads'."""
         if isinstance(func, (classmethod, staticmethod)):
             return cast("_F", type(func)(self(func.__func__)))
         if sys.version_info >= (3, 15):
