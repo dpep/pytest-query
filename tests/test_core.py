@@ -32,6 +32,12 @@ def test_n_plus_ones_are_per_database_and_run():
     assert Queries([q(run=1), q(run=1)]).n_plus_ones()[0][0].run == 1
 
 
+def test_queries_with_no_call_site_are_not_an_n_plus_one():
+    # e.g. from a thread running only library code: nothing says they share a call site
+    query = Query("SELECT * FROM posts WHERE user_id = 1")
+    assert Queries([query, query]).n_plus_ones() == []
+
+
 def test_recursion_shares_a_call_stack():
     query = Query("SELECT 1", backtrace=("a.py:2 in walk", "a.py:2 in walk", "a.py:9 in main"))
     assert query.call_stack == ("a.py:2 in walk", "a.py:9 in main")

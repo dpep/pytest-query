@@ -72,9 +72,11 @@ class Queries(Sequence[Query]):
     def n_plus_ones(self) -> list[Queries]:
         """One Queries per N+1: identical reads from one call stack on one
         database, two or more times, within one request or task when made in
-        one."""
+        one. A query with no frame of yours has no call stack to share."""
         groups: dict[tuple[object, ...], list[Query]] = {}
         for q in self.reads:
+            if not q.call_stack:
+                continue
             groups.setdefault((q.fingerprint, q.call_stack, q.database, q.run), []).append(q)
         return [Queries(group) for group in groups.values() if len(group) > 1]
 
