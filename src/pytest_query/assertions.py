@@ -49,7 +49,7 @@ def assert_queries(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int, int] | None = None,
+    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """The block queries the database, or each target at least once.
@@ -78,7 +78,7 @@ def assert_only_queries(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int, int] | None = None,
+    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """Like assert_queries, and every query is on a listed table or matches
@@ -99,7 +99,7 @@ def assert_writes(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int, int] | None = None,
+    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """Like assert_queries, counting only inserts, updates and deletes. A table
@@ -159,6 +159,15 @@ def _literal(key) -> str:
 
 def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _range(value) -> tuple[int, int | None] | None:
+    """A (min, max) count, None for no limit on either side, as (min, max)
+    with min an int; None if it isn't one."""
+    if not (isinstance(value, tuple) and len(value) == 2 and all(b is None or _int(b) for b in value)):
+        return None
+    lo, hi = value[0] or 0, value[1]
+    return (lo, hi) if hi is None or lo <= hi else None
 
 
 class _Assertion(contextlib.ContextDecorator):
@@ -272,13 +281,9 @@ class _QueryAssertion(_Assertion):
     def _validate_count(self, target, count):
         if _int(count):
             return count
-        if (
-            isinstance(count, tuple)
-            and len(count) == 2
-            and all(b is None or _int(b) for b in count)
-            and (None in count or count[0] <= count[1])
-        ):
-            return (count[0] or 0, count[1])
+        bounds = _range(count)
+        if bounds:
+            return bounds
         raise ValueError(
             f"count for {target!r} must be a non-negative int or a (min, max) tuple, max None for no limit, "
             f"got {count!r}"
@@ -295,16 +300,13 @@ class _QueryAssertion(_Assertion):
         bounds = []
         for kwarg, value in given.items():
             if kwarg == "between":
-                if not (
-                    isinstance(value, tuple)
-                    and len(value) == 2
-                    and all(_int(b) for b in value)
-                    and value[0] <= value[1]
-                ):
+                between = _range(value)
+                if not between:
                     raise ValueError(
-                        f"between needs a (min, max) tuple of non-negative ints, the smaller first, got {value!r}"
+                        f"between needs a (min, max) tuple of non-negative ints, the smaller first, None for no limit, "
+                        f"got {value!r}"
                     )
-                bounds.append(value)
+                bounds.append(between)
             else:
                 if not _int(value):
                     hint = f"; for a range, use between={value!r}" if isinstance(value, tuple) else ""

@@ -77,7 +77,7 @@ def test_counts(user):
         checkout(user)
     with assert_queries(at_least=2):
         checkout(user)
-    with assert_queries(between=(3, 4)):
+    with assert_queries(between=(3, 4)), assert_queries(between=(3, None)), assert_queries(between=(None, 4)):
         checkout(user)
     with assert_queries(Order, exactly=2):
         checkout(user)
