@@ -282,10 +282,12 @@ database, as in `(audits @replica)`. A query from another thread ends with
 
 ## Ignored queries
 
-Transactions never count. To ignore app noise as well, give patterns: regexes,
-searched in the SQL, comments included, so they can match a query-log tag.
+Transactions never count. To ignore app noise as well, give patterns, checked
+against the SQL with its comments, so they can match a query-log tag. As
+everywhere in pytest-query, a str is text the SQL contains, and a compiled
+regex is searched.
 
-For the whole run, list them in the `query_ignore` ini option, one per line:
+For the whole run, list strs in the `query_ignore` ini option, one per line:
 
 ```ini
 # pytest.ini
@@ -295,11 +297,11 @@ query_ignore =
     FROM "waffle_flag"
 ```
 
-For one test, use the marker, and for one block, `ignoring()`. Each takes str
-or compiled patterns:
+For one test, use the marker, and for one block, `ignoring()`. Each takes strs
+or compiled regexes:
 
 ```python
-@pytest.mark.query_ignore(r"waffle_flag")
+@pytest.mark.query_ignore("waffle_flag")
 def test_dashboard(client, users):
     with assert_only_queries(User):
         client.get("/dashboard")

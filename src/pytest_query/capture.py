@@ -25,8 +25,8 @@ from .query import Query
 __all__ = ["begin_run", "capture", "end_run", "ignore_always", "ignoring", "record", "run"]
 
 # patterns of queries that don't count, searched in the SQL, comments included
-# so a query-log tag can be ignored; transactions (BEGIN, COMMIT, ROLLBACK and
-# savepoints) never count
+# so a query-log tag can be ignored: a str as a substring, compiled; transactions
+# (BEGIN, COMMIT, ROLLBACK and savepoints) never count
 _ignore: tuple[re.Pattern[str], ...] = ()
 
 _TRANSACTION = re.compile(
@@ -111,7 +111,7 @@ def _compile(pattern: str | re.Pattern[str]) -> re.Pattern[str]:
     if isinstance(pattern, re.Pattern):
         return pattern
     if isinstance(pattern, str):
-        return re.compile(pattern)
+        return re.compile(re.escape(pattern))
     raise TypeError(f"expected a str or compiled regex to ignore, got {pattern!r}")
 
 
@@ -124,7 +124,7 @@ def ignore_always(patterns) -> None:
 
 class ignoring:
     """Ignores more queries inside the block, on every thread: each pattern a
-    regex, as a str or compiled, searched in the SQL."""
+    str found in the SQL, or a compiled regex searched in it."""
 
     def __init__(self, *patterns: str | re.Pattern[str]):
         self._patterns = tuple(_compile(p) for p in patterns)

@@ -23,6 +23,7 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   line that awaited them.
 - A table name that looks like a typo of a model's table is refused, with a
   guess.
-- Queries to ignore, as regexes: the `query_ignore` ini option for the run, the
-  `query_ignore` marker for a test, and `ignoring()` for a block.
+- Queries to ignore: the `query_ignore` ini option for the run, the
+  `query_ignore` marker for a test, and `ignoring()` for a block. A str is text
+  the SQL contains and a compiled regex is searched, as in `matching=`.
 - The SQL reader is rspec-query's, plus Django's `%s` placeholders.
