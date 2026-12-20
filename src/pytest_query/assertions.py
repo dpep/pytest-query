@@ -348,7 +348,12 @@ class _QueryAssertion(_Assertion):
     def _summary(self):
         lines = []
         for key, count in self.expected.items():
-            status = f"expected {_phrase(count if count is not None else (1, None))}" if key in self.failing else "ok"
+            if key in self.failing:
+                elsewhere = self._elsewhere(key)
+                status = f"expected {_phrase(count if count is not None else (1, None))}"
+                status += f"; {elsewhere}" if elsewhere else ""
+            else:
+                status = "ok"
             lines.append(f"  {_label(key)}: {self.actual[key]} ({status})")
 
         databases = F.several_databases(self.all)
@@ -374,7 +379,22 @@ class _QueryAssertion(_Assertion):
             return f"{F.pluralize(actual, noun)} matched {key!r}"
         if self.pattern is not None:
             return f"it made {F.pluralize(actual, noun)} {'to' if self.writes else 'on'} {key!r}"
-        return f"it {'wrote to' if self.writes else 'queried'} {key!r} {F.pluralize(actual, 'time')}"
+        observed = f"it {'wrote to' if self.writes else 'queried'} {key!r} {F.pluralize(actual, 'time')}"
+        elsewhere = self._elsewhere(key)
+        if elsewhere:
+            observed += f" on {', '.join(sorted(key.databases))} ({elsewhere})"
+        return observed
+
+    def _elsewhere(self, key) -> str:
+        """For a model, its table's queries on databases its router doesn't
+        send it to: "1 on default"."""
+        if is_pattern(key) or key.databases is None:
+            return ""
+        anywhere = Table(key.name)
+        counts = Counter(
+            q.database for q in self.scope if q.touches(anywhere, writes=self.writes) and not _hit(q, key, self.writes)
+        )
+        return ", ".join(f"{n} on {database}" for database, n in counts.items())
 
     def _narrowed(self):
         return self.writes or self.pattern is not None

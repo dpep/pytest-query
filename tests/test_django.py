@@ -338,3 +338,19 @@ def test_refusals():
         assert_queries(matching=1)
     with pytest.raises(TypeError, match=r"expected a table name or model"):
         assert_queries(42)
+
+
+class _PaymentsElsewhere:
+    def db_for_read(self, model, **hints):
+        return "other" if model is Payment else None
+
+    db_for_write = db_for_read
+
+
+def test_a_model_on_another_database_says_which_it_looked_at(settings, user):
+    settings.DATABASE_ROUTERS = [_PaymentsElsewhere()]
+    with fails(r"it queried 'payments' 0 times on other \(1 on default\)"), assert_queries(Payment):
+        list(Payment.objects.using("default").all())
+    with fails(r"  payments: 0 \(expected at least 1 time; 1 on default\)"), assert_queries(Payment, User):
+        list(Payment.objects.using("default").all())
+        User.objects.first()
