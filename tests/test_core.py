@@ -84,6 +84,7 @@ def test_bytes_sql_is_decoded():
         ("SELECT 'a\n  b',  \"x  y\" FROM t", "SELECT 'a\n  b', \"x  y\" FROM t"),
         ("SELECT $$a  b$$,  $q$ c  d $q$", "SELECT $$a  b$$, $q$ c  d $q$"),
         ("SELECT 1 -- a  note\n  FROM t", "SELECT 1 -- a  note\n FROM t"),  # the newline ends the comment
+        ("SELECT /* don't */ id\n  FROM t WHERE a = 'x  y'", "SELECT /* don't */ id FROM t WHERE a = 'x  y'"),
     ],
 )
 def test_listing_squishes_whitespace_outside_literals(sql, shown):

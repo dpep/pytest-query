@@ -80,13 +80,14 @@ def _plain(param):
 
 
 # Spans shown as written: string literals (a backslash escapes, as mysql
-# reads them), quoted identifiers, postgres $tag$ strings, and a line
-# comment with the newline that ends it.
+# reads them), quoted identifiers, postgres $tag$ strings, block comments,
+# and a line comment with the newline that ends it.
 _VERBATIM = re.compile(
     r"""'(?:[^'\\]|''|\\.)*'?
     | "(?:[^"]|"")*"?
     | `(?:[^`]|``)*`?
     | (\$(?:[^\W\d]\w*)?\$)[\s\S]*?(?:\1|\Z)
+    | /\*[\s\S]*?(?:\*/|\Z)
     | --[^\n]*\n?""",
     re.VERBOSE,
 )
