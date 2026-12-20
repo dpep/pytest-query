@@ -210,7 +210,8 @@ def test_n_plus_one_narrowing(users):
 
 
 def test_no_repeats_explained(users):
-    with fails(r"but no query repeated"), assert_n_plus_one():
+    fixed = r"but no query repeated\nThe N\+1 looks fixed: assert_no_n_plus_one would keep it that way\n  - SELECT"
+    with fails(fixed), assert_n_plus_one():
         list(User.objects.all())
 
     with fails(r"but 2 identical queries came from different call stacks"), assert_n_plus_one():

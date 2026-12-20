@@ -576,7 +576,8 @@ class _NPlusOneAssertion(_Assertion):
         if not queries:
             return f"{head}, but no queries were made"
         if not all_groups:
-            return f"{head}, but {self._no_repeats(queries)}\n{F.listing(queries)}"
+            fixed = "The N+1 looks fixed: assert_no_n_plus_one would keep it that way"
+            return f"{head}, but {self._no_repeats(queries)}\n{fixed}\n{F.listing(queries)}"
         return f"{head}, but found {len(all_groups)} elsewhere:\n{_groups(all_groups)}"
 
     def _wanted(self, group) -> bool:
