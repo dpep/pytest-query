@@ -88,7 +88,7 @@ class Query:
         recursion shares one call stack."""
         return tuple(dict.fromkeys(self.backtrace))
 
-    def touches(self, target, writes: bool = False) -> bool:
+    def touches(self, target, *, writes: bool = False) -> bool:
         """A table name, model or Table. writes: only the tables the query
         writes, not ones it reads in a subquery or join."""
         t = table(target)

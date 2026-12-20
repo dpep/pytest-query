@@ -82,13 +82,13 @@ def assert_no_writes(*targets, matching=None):
     return _QueryAssertion("assert_no_writes", targets, negate=True, writes=True, matching=matching)
 
 
-def assert_n_plus_one(on=None, exclude=None, matching=None):
+def assert_n_plus_one(*, on=None, exclude=None, matching=None):
     """The block runs the same read two or more times from the same call
     stack: an N+1. Pins a known N+1, so its fix gets noticed."""
     return _NPlusOneAssertion("assert_n_plus_one", on=on, exclude=exclude, matching=matching, negate=False)
 
 
-def assert_no_n_plus_one(on=None, exclude=None, matching=None):
+def assert_no_n_plus_one(*, on=None, exclude=None, matching=None):
     """The block has no N+1. ``on`` narrows to N+1s touching these targets,
     ``exclude`` leaves out the ones touching these, and ``matching`` narrows
     by SQL."""

@@ -15,7 +15,7 @@ class Queries(Sequence):
     chain. After ``writes``, ``tables`` and ``touching`` mean the tables
     written."""
 
-    def __init__(self, queries=(), writes: bool = False):
+    def __init__(self, queries=(), *, writes: bool = False):
         self._queries = tuple(queries)
         self._writes = writes
 
