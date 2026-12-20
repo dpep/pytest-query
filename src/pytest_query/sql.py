@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["fingerprint", "operation", "strip_comments", "tables", "write_tables"]
+__all__ = ["fingerprint", "normalize", "operation", "strip_comments", "tables", "write_tables"]
 
 OPERATIONS = {
     "SELECT": "select",
@@ -233,7 +233,7 @@ def fingerprint(sql) -> str:
 def strip_comments(sql) -> str:
     """The SQL with comments removed and string literals left as they are.
     A comment is removed only when every reading sees it."""
-    sql = _normalize(sql)
+    sql = normalize(sql)
     readings = _readings(sql)
     comments = readings[0].comments
     for reading in readings[1:]:
@@ -273,7 +273,7 @@ def _readings(sql):
     postgres and sqlite no. SQL with a backslash is read the default way
     (escapes after a backtick identifier) and with escapes throughout. A
     reading that leaves a quote open is dropped: no database runs that."""
-    sql = _normalize(sql)
+    sql = normalize(sql)
     if "\\" not in sql:
         return [_lex(sql)]
     all_ = [_lex(sql, backslashes=b) for b in (None, True)]
@@ -284,14 +284,15 @@ def _readings(sql):
 def _lex(sql, backslashes=None):
     """Postgres nests block comments, sqlite and mysql don't: they nest
     unless nesting leaves a comment or quote open."""
-    sql = _normalize(sql)
+    sql = normalize(sql)
     nested = _tokenize(sql, backslashes, nesting=True)
     if not (nested.open_comment or nested.open_quote):
         return nested
     return _tokenize(sql, backslashes, nesting=False)
 
 
-def _normalize(sql) -> str:
+def normalize(sql) -> str:
+    """SQL as a str: bytes decoded as UTF-8, None as ""."""
     if sql is None:
         return ""
     if isinstance(sql, (bytes, bytearray)):

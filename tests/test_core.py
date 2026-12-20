@@ -56,3 +56,10 @@ def test_a_nested_run_leaves_the_outer_one_running():
     assert rest_of_request.run == request.run is not None
     assert task.run not in (None, request.run)
     assert outside.run is None
+
+
+def test_bytes_sql_is_decoded():
+    with capture_queries() as queries:
+        record(b"SELECT * FROM users")
+    assert queries[0].sql == "SELECT * FROM users"
+    assert queries[0].tables == ("users",)

@@ -78,7 +78,7 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     stack of its own, such as a greenlet's."""
     if not _active:
         return
-    sql = sql if isinstance(sql, str) else str(sql)
+    sql = SQL.normalize(sql)
     if _ignored(sql):
         return
 
