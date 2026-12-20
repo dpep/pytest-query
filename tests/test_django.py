@@ -450,8 +450,10 @@ def test_known_tables_are_unknown_when_a_database_cant_be_read(monkeypatch):
 
 
 def test_a_typo_of_a_real_table_is_refused(user):
-    with pytest.raises(ValueError, match=r"'ordres' names no known table; did you mean 'orders'\?"):
-        with assert_no_queries("ordres"):
-            pass
+    with (
+        pytest.raises(ValueError, match=r"'ordres' names no known table; did you mean 'orders'\?"),
+        assert_no_queries("ordres"),
+    ):
+        pass
     with assert_no_queries("pg_class"):  # close to no table: passes
         list(User.objects.all())
