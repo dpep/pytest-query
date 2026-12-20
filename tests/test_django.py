@@ -358,9 +358,10 @@ def test_a_model_on_another_database_says_which_it_looked_at(settings, user):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_async_client_queries_run_on_another_thread(async_client):
+def test_async_client_and_async_orm_queries_run_on_another_thread(async_client):
     user = User.objects.create(name="ada")
     with capture_queries() as queries:
         asyncio.run(async_client.get(f"/users/{user.pk}"))
-    assert len(queries) == 1
-    assert "(other thread)" in repr(queries)
+        asyncio.run(User.objects.afirst())
+    assert len(queries) == 2
+    assert all(q.thread != threading.get_ident() for q in queries)
