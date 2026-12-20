@@ -1,3 +1,4 @@
+import asyncio
 import re
 import threading
 
@@ -354,3 +355,12 @@ def test_a_model_on_another_database_says_which_it_looked_at(settings, user):
     with fails(r"  payments: 0 \(expected at least 1 time; 1 on default\)"), assert_queries(Payment, User):
         list(Payment.objects.using("default").all())
         User.objects.first()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_async_client_queries_run_on_another_thread(async_client):
+    user = User.objects.create(name="ada")
+    with capture_queries() as queries:
+        asyncio.run(async_client.get(f"/users/{user.pk}"))
+    assert len(queries) == 1
+    assert "(other thread)" in repr(queries)

@@ -238,7 +238,9 @@ the standard library, relative to the project root. In a project with more
 than one database, the tables end with the query's database, as in
 `(audits @replica)`: a Django database alias, or for SQLAlchemy the engine's
 database (its driver, in memory), with `#2` and on for later engines of the
-same name. A query from another thread ends with `(other thread)`.
+same name. A query from another thread ends with `(other thread)`. That includes
+queries through Django's `async_client` and the async ORM: Django runs sync code
+from async code in a worker thread (`sync_to_async`). They count all the same.
 
 
 ## Ignored queries
