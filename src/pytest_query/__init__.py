@@ -16,7 +16,6 @@ which tables it touches, how often, and whether it has an N+1.
         client.get("/users")
 """
 
-from . import sql
 from .assertions import (
     assert_n_plus_one,
     assert_no_n_plus_one,
@@ -29,14 +28,13 @@ from .assertions import (
 from .capture import capture as capture_queries
 from .capture import ignore, ignoring
 from .queries import Queries
-from .query import Query, Table
+from .query import Query
 
 __version__ = "0.1.0"
 
 __all__ = [
     "Queries",
     "Query",
-    "Table",
     "assert_n_plus_one",
     "assert_no_n_plus_one",
     "assert_no_queries",
@@ -47,5 +45,4 @@ __all__ = [
     "capture_queries",
     "ignore",
     "ignoring",
-    "sql",
 ]

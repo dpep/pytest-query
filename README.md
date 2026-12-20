@@ -200,16 +200,15 @@ assert queries[0].source == "app/services/checkout.py:3 in checkout"
 ```
 
 `Queries` is a sequence of `Query`, with `tables`, `reads`, `writes`,
-`touching(target)`, `matching(pattern)`, `filter(fn)`, `exclude(fn)`,
-`fingerprints` and `n_plus_ones()`. Each `Query` has `sql`, `params`,
-`database`, `operation`, `tables`, `write_tables`, `fingerprint`,
-`backtrace` and `source`.
+`touching(target)`, `matching(pattern)` and `n_plus_ones()`. Each `Query` has
+`sql`, `params`, `database`, `operation`, `tables`, `write_tables`,
+`fingerprint`, `backtrace` and `source`.
 
-`fingerprints` is the normalized SQL in order, so it pipes straight into a
-snapshot tool such as syrupy:
+A query's `fingerprint` is its normalized SQL, so a block's queries pipe
+straight into a snapshot tool such as syrupy:
 
 ```python
-assert queries.fingerprints == snapshot
+assert [q.fingerprint for q in queries] == snapshot
 ```
 
 

@@ -55,11 +55,6 @@ class Queries(Sequence):
     def writes(self) -> Queries:
         return Queries([q for q in self._queries if q.is_write], writes=True)
 
-    @property
-    def fingerprints(self) -> list:
-        """Each query's normalized SQL, in order. Handy for snapshot tools."""
-        return [q.fingerprint for q in self._queries]
-
     def touching(self, target) -> Queries:
         """Queries on a table name or model."""
         t = table(target)
@@ -70,12 +65,6 @@ class Queries(Sequence):
         SQL, comments aside."""
         matches = _matcher(pattern)
         return self._narrow(q for q in self._queries if matches(q.sql_without_comments))
-
-    def filter(self, predicate) -> Queries:
-        return self._narrow(q for q in self._queries if predicate(q))
-
-    def exclude(self, predicate) -> Queries:
-        return self._narrow(q for q in self._queries if not predicate(q))
 
     def n_plus_ones(self) -> list:
         """One Queries per N+1: identical reads from one call stack on one

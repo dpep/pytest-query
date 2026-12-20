@@ -224,7 +224,7 @@ def test_capture_queries(user):
     assert queries[0].operation == "select"
     assert queries[0].database == "default"
     assert queries[0].source.startswith("tests/django_app/models.py:")
-    assert queries.fingerprints[1].startswith('INSERT INTO "orders"')
+    assert queries[1].fingerprint.startswith('INSERT INTO "orders"')
 
 
 def test_assertions_return_the_queries(user):

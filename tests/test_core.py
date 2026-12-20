@@ -1,5 +1,5 @@
-from pytest_query import Queries, Query, Table, formatter
-from pytest_query.query import same_table
+from pytest_query import Queries, Query, formatter
+from pytest_query.query import Table, same_table
 
 
 def test_same_table():
