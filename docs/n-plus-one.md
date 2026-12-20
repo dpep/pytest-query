@@ -23,9 +23,9 @@ and so does a loop that calls `count()`, `exists()` or raw SQL for each row,
 or a function that recurses and queries at each level.
 
 The same lookup on two different lines isn't an N+1. Neither are writes, which
-are often repeated on purpose. A query with no frame of your code, such as one
-from a library's background thread, has no call stack to share, so it's never
-part of one.
+are often repeated on purpose. Queries with no frame of your code, such as a
+generic view's template under a live server, share an empty call stack, so
+repeats of one in a request are an N+1.
 
 An N+1 needs at least two rows in the loop, whatever the loop is over. One user
 with ten posts runs `user.posts.all()` once; two users with a post each run it

@@ -38,10 +38,10 @@ def test_n_plus_ones_are_per_database_and_run():
     assert Queries([q(run=1), q(run=1)]).n_plus_ones()[0][0].run == 1
 
 
-def test_queries_with_no_call_site_are_not_an_n_plus_one():
-    # e.g. from a thread running only library code: nothing says they share a call site
+def test_queries_with_no_call_site_of_yours_can_be_an_n_plus_one():
+    # e.g. a generic ListView's template, on a live server's thread
     query = Query("SELECT * FROM posts WHERE user_id = 1")
-    assert Queries([query, query]).n_plus_ones() == []
+    assert len(Queries([query, query]).n_plus_ones()) == 1
 
 
 def test_recursion_shares_a_call_stack():

@@ -651,11 +651,6 @@ class _NPlusOneAssertion(_Assertion):
         repeated = sum(n for n in by_fingerprint.values() if n > 1)
         if not repeated:
             return "no query repeated"
-        if any(not q.call_stack for q in queries.reads):
-            return (
-                f"{repeated} identical queries came from different call stacks, databases or requests, "
-                "or had no call site in your code"
-            )
         return f"{repeated} identical queries came from different call stacks, databases or requests"
 
 
