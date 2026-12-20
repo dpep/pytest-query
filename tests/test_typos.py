@@ -21,6 +21,7 @@ def known(monkeypatch):
         (lambda: assert_no_queries("store_authr"), "store_author"),
         (lambda: assert_queries({"store_bok": 0}), "store_book"),
         (lambda: assert_queries("author"), "store_author"),
+        (lambda: assert_queries("evnts"), "events"),  # bare, as written: it matches the table in any schema
         (lambda: assert_no_n_plus_one(on="store_bok"), "store_book"),
         (lambda: assert_n_plus_one(exclude=["store_book", "store_authr"]), "store_author"),
     ],

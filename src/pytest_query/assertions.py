@@ -231,13 +231,12 @@ def _refuse_typos(names):
 
 
 def _guess(name, known) -> str | None:
-    """The known table name most likely misspells; None if name is known or
-    close to none."""
+    """The known table's bare name that name most likely misspells; None if
+    name is known or close to none."""
     if any(same_table(name, k) for k in known):
         return None
-    bare = {k.rsplit(".", 1)[-1].lower(): k for k in known}
-    close = difflib.get_close_matches(name.lower(), bare, n=1)
-    return bare[close[0]] if close else None
+    close = difflib.get_close_matches(name.lower(), {k.rsplit(".", 1)[-1].lower() for k in known}, n=1)
+    return close[0] if close else None
 
 
 def _decorate(cm: _Assertion, func: _F) -> _F:
