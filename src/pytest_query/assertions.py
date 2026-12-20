@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import difflib
 import functools
 import inspect
 import re
@@ -173,6 +174,8 @@ def _range(value) -> tuple[int, int | None] | None:
 
 
 class _Assertion(contextlib.ContextDecorator):
+    names: list[str]  # the targets given as table names
+
     def __call__(self, func: _F) -> _F:
         """As a decorator, each call of func is its own block, checked when
         the call returns, or a generator finishes. A block counts every query
@@ -189,6 +192,7 @@ class _Assertion(contextlib.ContextDecorator):
         return copy.copy(self)
 
     def __enter__(self) -> Queries:
+        _refuse_typos(self.names)
         self._capture = capture()
         self.queries = self._capture.__enter__()
         return self.queries
@@ -205,6 +209,45 @@ class _Assertion(contextlib.ContextDecorator):
 
     def _check(self, queries: Queries) -> str | None:
         raise NotImplementedError
+
+
+def _known_tables(*, fresh=False):
+    # stand-in until the backends provide known_tables
+    from . import backends
+
+    known_tables = getattr(backends, "known_tables", None)
+    return known_tables(fresh=fresh) if known_tables else None
+
+
+def _refuse_typos(names):
+    """A table name the database doesn't know, but close to one it does, is a
+    typo, which would pass any count that allows zero. A name close to none
+    passes: system catalogs, temporary tables and other schemas go unlisted."""
+    if not names:
+        return
+    known = _known_tables()
+    for name in names:
+        guess = known and _guess(name, known)
+        if guess and not _known(name, _known_tables(fresh=True) or ()):
+            pattern = rf"\b{re.escape(name)}\b"
+            raise ValueError(
+                f"{name!r} names no known table; did you mean {guess!r}? "
+                f"To target it anyway, use a compiled regex: re.compile(r'{pattern}')"
+            )
+
+
+def _known(name, known) -> bool:
+    return any(same_table(name, k) for k in known)
+
+
+def _guess(name, known) -> str | None:
+    """The known table name most likely misspells; None if name is known or
+    close to none. Case is ignored, as it is in unquoted SQL names."""
+    if _known(name, known):
+        return None
+    bare = {k.rsplit(".", 1)[-1].lower(): k for k in known}
+    close = difflib.get_close_matches(name.rsplit(".", 1)[-1].lower(), bare, n=1)
+    return bare[close[0]] if close else None
 
 
 def _decorate(cm: _Assertion, func: _F) -> _F:
@@ -255,6 +298,7 @@ class _QueryAssertion(_Assertion):
         self.expected = {}  # key => count
         self.total = None
         self.dict_given = False
+        self.names = []
 
         for target in targets:
             if isinstance(target, Mapping):
@@ -276,6 +320,8 @@ class _QueryAssertion(_Assertion):
     # --- setup -------------------------------------------------------
 
     def _expect(self, target, count):
+        if isinstance(target, str):
+            self.names.append(target)
         key = _key(target)
         listed = any(key == other if is_pattern(key) else key.overlaps(other) for other in self.expected)
         if listed:
@@ -551,14 +597,20 @@ class _NPlusOneAssertion(_Assertion):
         self.negate = negate
         self.on = self._keys("on", on)
         self.exclude = self._keys("exclude", exclude)
+        self.names = [t for t in (*self._listed(on), *self._listed(exclude)) if isinstance(t, str)]
         self.pattern = check_pattern(matching) if matching is not None else None
 
     @staticmethod
-    def _keys(kwarg, targets):
+    def _listed(targets):
         if targets is None:
             return []
-        if not isinstance(targets, (list, tuple, set, frozenset)):
-            targets = [targets]
+        return targets if isinstance(targets, (list, tuple, set, frozenset)) else [targets]
+
+    @classmethod
+    def _keys(cls, kwarg, targets):
+        if targets is None:
+            return []
+        targets = cls._listed(targets)
         if not targets:
             raise ValueError(f"{kwarg} needs at least one table, model or pattern")
         return [_key(t) for t in targets]
