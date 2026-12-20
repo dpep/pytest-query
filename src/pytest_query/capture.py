@@ -22,12 +22,12 @@ from . import sql as SQL
 from .queries import Queries
 from .query import Query
 
-__all__ = ["begin_run", "capture", "end_run", "ignore", "record", "run"]
+__all__ = ["begin_run", "capture", "end_run", "ignore_always", "ignoring", "record", "run"]
 
-#: Queries that don't count: "transaction" (BEGIN, COMMIT, ROLLBACK and
-#: savepoints), or a compiled regex searched in the SQL, comments included,
-#: so a query-log tag can be ignored. Mutate it in place.
-ignore: list[str | re.Pattern[str]] = ["transaction"]
+# patterns of queries that don't count, searched in the SQL, comments included
+# so a query-log tag can be ignored; transactions (BEGIN, COMMIT, ROLLBACK and
+# savepoints) never count
+_ignore: tuple[re.Pattern[str], ...] = ()
 
 _TRANSACTION = re.compile(
     r"\A\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|START\s+TRANSACTION)\b",
@@ -60,7 +60,6 @@ class _LiveQueries(Queries):
 def capture() -> Iterator[Queries]:
     """Captures the queries the block makes, on every database and thread,
     until it exits. Yields a Queries that fills in as the block runs."""
-    _check_ignore()
     _install()
     queries = _LiveQueries()
     with _active_lock:
@@ -102,36 +101,42 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
 # --- ignore --------------------------------------------------------------
 
 
-def _check_ignore():
-    for entry in ignore:
-        if entry == "transaction" or isinstance(entry, re.Pattern):
-            continue
-        raise ValueError(
-            f'pytest_query.ignore holds {entry!r}; entries are "transaction" or a compiled regex (re.compile(...))'
-        )
-
-
 def _ignored(sql: str) -> bool:
-    for entry in ignore:
-        if entry == "transaction":
-            if _TRANSACTION.match(SQL.strip_comments(sql)):
-                return True
-        elif isinstance(entry, re.Pattern) and entry.search(sql):
-            return True
-    return False
+    if _TRANSACTION.match(SQL.strip_comments(sql)):
+        return True
+    return any(pattern.search(sql) for pattern in _ignore)
 
 
-@contextmanager
-def ignoring(*patterns: str | re.Pattern[str]) -> Iterator[None]:
-    """Ignores more queries inside the block: compiled regexes, or
-    "transaction"."""
-    saved = list(ignore)
-    ignore.extend(patterns)
-    try:
-        _check_ignore()
-        yield
-    finally:
-        ignore[:] = saved
+def _compile(pattern: str | re.Pattern[str]) -> re.Pattern[str]:
+    if isinstance(pattern, re.Pattern):
+        return pattern
+    if isinstance(pattern, str):
+        return re.compile(pattern)
+    raise TypeError(f"expected a str or compiled regex to ignore, got {pattern!r}")
+
+
+def ignore_always(patterns) -> None:
+    """Ignores queries matching these patterns from now on, in place of any
+    set before."""
+    global _ignore
+    _ignore = tuple(_compile(p) for p in patterns)
+
+
+class ignoring:
+    """Ignores more queries inside the block, on every thread: each pattern a
+    regex, as a str or compiled, searched in the SQL."""
+
+    def __init__(self, *patterns: str | re.Pattern[str]):
+        self._patterns = tuple(_compile(p) for p in patterns)
+
+    def __enter__(self) -> None:
+        global _ignore
+        self._saved = _ignore
+        _ignore = (*_ignore, *self._patterns)
+
+    def __exit__(self, *_) -> None:
+        global _ignore
+        _ignore = self._saved
 
 
 # --- runs: one request or task -------------------------------------------

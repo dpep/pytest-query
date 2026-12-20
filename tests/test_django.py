@@ -250,25 +250,15 @@ def test_transactions_are_ignored(user):
         User.objects.create(name="y")
 
 
-def test_ignore_list(user):
-    pytest_query.ignore.append(re.compile(r'FROM "users"'))
+@pytest.mark.query_ignore(r'FROM "users"')
+def test_ignore_marker(user):
     with assert_no_queries():
         User.objects.first()
-
-
-def test_ignore_list_is_restored_after_each_test():
-    assert pytest_query.ignore == ["transaction"]
 
 
 def test_ignoring(user):
     with pytest_query.ignoring(re.compile("payments")), assert_only_queries("users", "orders"):
         checkout(user)
-
-
-def test_bad_ignore_entry():
-    pytest_query.ignore.append("schema")
-    with pytest.raises(ValueError, match='entries are "transaction" or a compiled regex'), capture_queries():
-        pass
 
 
 def test_raw_sql(user):
