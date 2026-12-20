@@ -10,7 +10,7 @@ import pytest
 
 from pytest_query import sql
 
-CORPUS = json.loads((pathlib.Path(__file__).parent / "data" / "ruby_sql_corpus.json").read_text())
+CORPUS = json.loads((pathlib.Path(__file__).parent / "data" / "ruby_sql_corpus.json").read_text())["cases"]
 FIELDS = ["tables", "write_tables", "operation", "fingerprint", "strip_comments"]
 
 

@@ -4,13 +4,14 @@
 #
 #   ruby tests/tools/dump_ruby_corpus.rb /path/to/rspec-query > tests/data/ruby_sql_corpus.json
 #
-# Run it with the Ruby rspec-query uses (see its .ruby-version), not an old system Ruby.
+# Needs Ruby 3.3 or newer, as rspec-query does.
 require "json"
 require "set"
 require "strscan"
 
 root = ARGV.fetch(0)
 require File.join(root, "lib/rspec/query/sql")
+require File.join(root, "lib/rspec/query/version")
 
 SQL = RSpec::Query::SQL
 INPUTS = []
@@ -69,4 +70,5 @@ cases = INPUTS.uniq.select { |s| s.dup.force_encoding("UTF-8").valid_encoding? }
   }
 end
 
-puts JSON.pretty_generate(cases)
+commit = IO.popen(["git", "-C", root, "rev-parse", "HEAD"], &:read).strip
+puts JSON.pretty_generate({ rspec_query: { version: RSpec::Query::VERSION, commit: }, cases: })

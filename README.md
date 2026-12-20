@@ -299,8 +299,9 @@ script/check.sh
 `script/check.sh` runs the tests, `ruff check` and `ruff format --check`.
 
 `tests/test_sql.py` checks the SQL reader against `tests/data/ruby_sql_corpus.json`,
-rspec-query's own output. After changing the tokenizer in both projects,
-regenerate it with rspec-query's Ruby:
+rspec-query's own output, stamped with the gem's version and commit. After
+changing the tokenizer in both projects, regenerate it (needs Ruby 3.3 or
+newer):
 
 ```sh
 ruby tests/tools/dump_ruby_corpus.rb /path/to/rspec-query > tests/data/ruby_sql_corpus.json
