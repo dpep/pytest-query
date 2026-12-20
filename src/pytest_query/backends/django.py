@@ -25,7 +25,9 @@ def install() -> bool:
         if capture._active:
             if many and not isinstance(params, (list, tuple)):
                 params = None  # an iterator: reading it here would use it up
-            capture.record(sql, params, many, getattr(self.db, "alias", None))
+            # psycopg's sql.Composed and sql.SQL render against the cursor
+            text = sql.as_string(self.cursor) if hasattr(sql, "as_string") else sql
+            capture.record(text, params, many, getattr(self.db, "alias", None))
         return original(self, sql, params, many, executor)
 
     _execute_with_wrappers.__wrapped__ = original

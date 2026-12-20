@@ -276,6 +276,18 @@ def test_raw_sql(user):
         cursor.execute("SELECT name FROM users WHERE id = %s", [user.pk])
 
 
+def test_composed_sql_is_rendered_against_the_cursor(user):
+    class Composed:  # the shape of psycopg's sql.Composable
+        def as_string(self, context):
+            assert context is cursor.cursor
+            return "UPDATE users SET name = 'x'"
+
+    with capture_queries() as queries, connection.cursor() as cursor, pytest.raises(TypeError):
+        cursor.execute(Composed())  # SQLite can't run it, but it's recorded first
+    assert queries[0].sql == "UPDATE users SET name = 'x'"
+    assert queries[0].is_write
+
+
 def test_bulk_create_and_executemany(user):
     with assert_writes("posts", exactly=1):
         Post.objects.bulk_create([Post(user=user, title=str(i)) for i in range(3)])
