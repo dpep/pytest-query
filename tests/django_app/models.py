@@ -53,6 +53,12 @@ class Payment(models.Model):
         db_table = "payments"
 
 
+class Report(models.Model):
+    class Meta:
+        db_table = 'reporting"."orders'  # Django's way to put a table in another schema
+        managed = False
+
+
 def checkout(user, total=10):
     """users: 1 read; orders: 1 insert, 1 update; payments: 1 insert."""
     user = User.objects.get(pk=user.pk)

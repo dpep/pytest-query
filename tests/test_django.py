@@ -8,6 +8,7 @@ from django.db import connection, transaction
 
 import pytest_query
 from pytest_query import (
+    Query,
     assert_n_plus_one,
     assert_no_n_plus_one,
     assert_no_queries,
@@ -17,7 +18,7 @@ from pytest_query import (
     assert_writes,
     capture_queries,
 )
-from tests.django_app.models import Admin, Order, Payment, Post, Timestamped, User, checkout
+from tests.django_app.models import Admin, Order, Payment, Post, Report, Timestamped, User, checkout
 
 pytestmark = pytest.mark.django_db
 
@@ -439,6 +440,13 @@ def test_known_tables_are_the_models_tables_not_the_databases():
     known = django.known_tables()
     assert {"users", "posts", "posts_tags", "django_content_type"} <= known  # an M2M's table too
     assert "raw_things" not in known
+
+
+def test_a_model_in_another_schema_is_its_schema_qualified_table():
+    from pytest_query.backends import django
+
+    assert Query('SELECT * FROM "reporting"."orders"').touches(Report)
+    assert "reporting.orders" in django.known_tables()
 
 
 def test_a_table_name_target_adds_no_query_of_its_own(django_assert_num_queries):

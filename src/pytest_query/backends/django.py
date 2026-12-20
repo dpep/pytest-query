@@ -61,7 +61,13 @@ def known_tables() -> set[str]:
         return set()
     if not settings.configured:
         return set()
-    return {model._meta.db_table for model in apps.get_models(include_auto_created=True)}
+    return {_db_table(model._meta) for model in apps.get_models(include_auto_created=True)}
+
+
+def _db_table(meta) -> str:
+    """The table as SQL names it: Django's schema trick, db_table =
+    'reporting"."orders', is reporting.orders."""
+    return meta.db_table.replace('"', "").replace("`", "")
 
 
 def _hook_requests():
@@ -176,8 +182,8 @@ def table(target) -> Table | None:
         # a proxy model's queries are its concrete model's
         concrete = meta.concrete_model
         raise ValueError(
-            f"{name} is a proxy for {concrete.__name__} and shares its {meta.db_table!r} table, so its queries "
-            f"can't be told apart; target {concrete.__name__} or {meta.db_table!r} instead"
+            f"{name} is a proxy for {concrete.__name__} and shares its {_db_table(meta)!r} table, so its queries "
+            f"can't be told apart; target {concrete.__name__} or {_db_table(meta)!r} instead"
         )
 
     databases = set()
@@ -186,4 +192,4 @@ def table(target) -> Table | None:
             databases.add(route(target))
         except Exception:  # noqa: BLE001, S110 - a user's router may need hints we can't give; any database then
             pass
-    return Table(meta.db_table, frozenset(databases) or None)
+    return Table(_db_table(meta), frozenset(databases) or None)
