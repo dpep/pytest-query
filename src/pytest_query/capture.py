@@ -14,6 +14,7 @@ import site
 import sys
 import sysconfig
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -26,14 +27,14 @@ __all__ = ["begin_run", "capture", "end_run", "ignore", "record"]
 #: Queries that don't count: "transaction" (BEGIN, COMMIT, ROLLBACK and
 #: savepoints), or a compiled regex searched in the SQL, comments included,
 #: so a query-log tag can be ignored. Mutate it in place.
-ignore: list = ["transaction"]
+ignore: list[str | re.Pattern[str]] = ["transaction"]
 
 _TRANSACTION = re.compile(
     r"\A\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|START\s+TRANSACTION)\b",
     re.IGNORECASE,
 )
 
-_active: list = []
+_active: list[_LiveQueries] = []
 _active_lock = threading.Lock()
 _installed = False
 _install_lock = threading.Lock()
@@ -43,19 +44,20 @@ class _LiveQueries(Queries):
     """The Queries a capture yields: filled in as the block runs, fixed once
     it exits."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self._queries = []
+        self._items: list[Query] = []
+        self._queries = self._items
 
-    def _append(self, query):
-        self._queries.append(query)
+    def _append(self, query: Query) -> None:
+        self._items.append(query)
 
-    def _close(self):
-        self._queries = tuple(self._queries)
+    def _close(self) -> None:
+        self._queries = tuple(self._items)
 
 
 @contextmanager
-def capture():
+def capture() -> Iterator[Queries]:
     """Captures the queries the block makes, on every database and thread,
     until it exits. Yields a Queries that fills in as the block runs."""
     _check_ignore()
@@ -120,7 +122,7 @@ def _ignored(sql: str) -> bool:
 
 
 @contextmanager
-def ignoring(*patterns):
+def ignoring(*patterns: str | re.Pattern[str]) -> Iterator[None]:
     """Ignores more queries inside the block: compiled regexes, or
     "transaction"."""
     saved = list(ignore)
@@ -140,13 +142,13 @@ _runs: ContextVar[tuple[int, ...]] = ContextVar("pytest_query_runs", default=())
 _run_ids = itertools.count(1)
 
 
-def begin_run():
+def begin_run() -> None:
     """Starts a unit of work (a request or a task). Queries made in one
     are kept apart from queries made in another when finding N+1s."""
     _runs.set((*_runs.get(), next(_run_ids)))
 
 
-def end_run():
+def end_run() -> None:
     _runs.set(_runs.get()[:-1])
 
 

@@ -3,52 +3,52 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import overload
 
-from .query import table
+from .query import Pattern, Query, Target, table
 
 __all__ = ["Queries"]
 
 
-class Queries(Sequence):
+class Queries(Sequence[Query]):
     """The queries a block made. Narrowing methods return Queries, so they
     chain. After ``writes``, ``tables`` and ``touching`` mean the tables
     written."""
 
-    def __init__(self, queries=(), *, writes: bool = False):
+    _queries: Sequence[Query]
+
+    def __init__(self, queries: Iterable[Query] = (), *, writes: bool = False):
         self._queries = tuple(queries)
         self._writes = writes
 
-    def __getitem__(self, index):
+    @overload
+    def __getitem__(self, index: int) -> Query: ...
+    @overload
+    def __getitem__(self, index: slice) -> Queries: ...
+    def __getitem__(self, index: int | slice) -> Query | Queries:
         if isinstance(index, slice):
             return self._narrow(self._queries[index])
         return self._queries[index]
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Query]:
         return iter(self._queries)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._queries)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, Queries):
-            return self._queries == other._queries
+            return list(self._queries) == list(other._queries)
         if isinstance(other, (list, tuple)):
             return list(self._queries) == list(other)
         return NotImplemented
 
-    __hash__ = None
-
     @property
-    def tables(self) -> list:
+    def tables(self) -> list[str]:
         """Every table the queries name (or write, after ``writes``), unique,
         in first-seen order."""
-        names = []
-        for q in self._queries:
-            for t in q.write_tables if self._writes else q.tables:
-                if t not in names:
-                    names.append(t)
-        return names
+        return list(dict.fromkeys(t for q in self._queries for t in (q.write_tables if self._writes else q.tables)))
 
     @property
     def reads(self) -> Queries:
@@ -58,37 +58,37 @@ class Queries(Sequence):
     def writes(self) -> Queries:
         return Queries([q for q in self._queries if q.is_write], writes=True)
 
-    def touching(self, target) -> Queries:
+    def touching(self, target: Target) -> Queries:
         """Queries on a table name or model."""
         t = table(target)
         return self._narrow(q for q in self._queries if q.touches(t, writes=self._writes))
 
-    def matching(self, pattern) -> Queries:
+    def matching(self, pattern: Pattern) -> Queries:
         """A compiled regex (searched), or a str matched as a substring of the
         SQL, comments aside."""
         matches = _matcher(pattern)
         return self._narrow(q for q in self._queries if matches(q.sql_without_comments))
 
-    def n_plus_ones(self) -> list:
+    def n_plus_ones(self) -> list[Queries]:
         """One Queries per N+1: identical reads from one call stack on one
         database, two or more times, within one request or task when made in
         one."""
-        groups = {}
+        groups: dict[tuple[object, ...], list[Query]] = {}
         for q in self.reads:
             groups.setdefault((q.fingerprint, q.call_stack, q.database, q.run), []).append(q)
         return [Queries(group) for group in groups.values() if len(group) > 1]
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         from .formatter import listing
 
         head = f"<Queries size={len(self)}>"
         return f"{head}\n{listing(self)}" if self._queries else head
 
-    def _narrow(self, queries) -> Queries:
+    def _narrow(self, queries: Iterable[Query]) -> Queries:
         return Queries(queries, writes=self._writes)
 
 
-def _matcher(pattern):
+def _matcher(pattern: Pattern) -> Callable[[str], bool]:
     if isinstance(pattern, re.Pattern):
         return lambda sql: pattern.search(sql) is not None
     if isinstance(pattern, str):
@@ -96,7 +96,7 @@ def _matcher(pattern):
     raise TypeError(f"expected a compiled regex or str, got {pattern!r}")
 
 
-def check_pattern(pattern):
+def check_pattern(pattern: Pattern) -> Pattern:
     """Raises now on a bad pattern, not when the block runs."""
     _matcher(pattern)
     return pattern

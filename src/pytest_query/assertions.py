@@ -12,11 +12,14 @@ import functools
 import inspect
 import re
 from collections import Counter
+from collections.abc import Callable, Collection, Mapping
+from types import TracebackType
+from typing import Any, TypeAlias, TypeVar, cast
 
 from . import formatter as F
 from .capture import capture
-from .queries import check_pattern
-from .query import Table, is_pattern, same_table, table
+from .queries import Queries, check_pattern
+from .query import Pattern, Table, Target, is_pattern, same_table, table
 
 __all__ = [
     "assert_n_plus_one",
@@ -28,13 +31,25 @@ __all__ = [
     "assert_writes",
 ]
 
-_COUNT_KWARGS = ("exactly", "at_least", "at_most", "between")
+#: An exact count, or (min, max) with None for no limit.
+Count: TypeAlias = "int | tuple[int | None, int | None]"
+#: Targets, or a dict of target => count.
+Targets: TypeAlias = "Target | Mapping[Any, Count]"
+
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 
 # --- public API ----------------------------------------------------------
 
 
-def assert_queries(*targets, exactly=None, at_least=None, at_most=None, between=None, matching=None):
+def assert_queries(
+    *targets: Targets,
+    exactly: int | None = None,
+    at_least: int | None = None,
+    at_most: int | None = None,
+    between: tuple[int, int] | None = None,
+    matching: Pattern | None = None,
+) -> _QueryAssertion:
     """The block queries the database, or each target at least once.
 
     A target is a table name, a model, or a compiled regex searched in the
@@ -51,12 +66,19 @@ def assert_queries(*targets, exactly=None, at_least=None, at_most=None, between=
     return _QueryAssertion("assert_queries", targets, counts=counts, matching=matching)
 
 
-def assert_no_queries(*targets, matching=None):
+def assert_no_queries(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
     """The block makes no queries, or none on any of the targets."""
     return _QueryAssertion("assert_no_queries", targets, negate=True, matching=matching)
 
 
-def assert_only_queries(*targets, exactly=None, at_least=None, at_most=None, between=None, matching=None):
+def assert_only_queries(
+    *targets: Targets,
+    exactly: int | None = None,
+    at_least: int | None = None,
+    at_most: int | None = None,
+    between: tuple[int, int] | None = None,
+    matching: Pattern | None = None,
+) -> _QueryAssertion:
     """Like assert_queries, and every query is on a listed table or matches
     a listed pattern. Give a table a (0, None) count to allow it without
     requiring it."""
@@ -70,25 +92,42 @@ def assert_only_queries(*targets, exactly=None, at_least=None, at_most=None, bet
     return _QueryAssertion("assert_only_queries", targets, counts=counts, only=True)
 
 
-def assert_writes(*targets, exactly=None, at_least=None, at_most=None, between=None, matching=None):
+def assert_writes(
+    *targets: Targets,
+    exactly: int | None = None,
+    at_least: int | None = None,
+    at_most: int | None = None,
+    between: tuple[int, int] | None = None,
+    matching: Pattern | None = None,
+) -> _QueryAssertion:
     """Like assert_queries, counting only inserts, updates and deletes. A table
     target counts only statements that write it."""
     counts = {"exactly": exactly, "at_least": at_least, "at_most": at_most, "between": between}
     return _QueryAssertion("assert_writes", targets, counts=counts, writes=True, matching=matching)
 
 
-def assert_no_writes(*targets, matching=None):
+def assert_no_writes(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
     """The block writes nothing, or nothing to any of the targets."""
     return _QueryAssertion("assert_no_writes", targets, negate=True, writes=True, matching=matching)
 
 
-def assert_n_plus_one(*, on=None, exclude=None, matching=None):
+def assert_n_plus_one(
+    *,
+    on: Target | Collection[Target] | None = None,
+    exclude: Target | Collection[Target] | None = None,
+    matching: Pattern | None = None,
+) -> _NPlusOneAssertion:
     """The block runs the same read two or more times from the same call
     stack: an N+1. Pins a known N+1, so its fix gets noticed."""
     return _NPlusOneAssertion("assert_n_plus_one", on=on, exclude=exclude, matching=matching, negate=False)
 
 
-def assert_no_n_plus_one(*, on=None, exclude=None, matching=None):
+def assert_no_n_plus_one(
+    *,
+    on: Target | Collection[Target] | None = None,
+    exclude: Target | Collection[Target] | None = None,
+    matching: Pattern | None = None,
+) -> _NPlusOneAssertion:
     """The block has no N+1. ``on`` narrows to N+1s touching these targets,
     ``exclude`` leaves out the ones touching these, and ``matching`` narrows
     by SQL."""
@@ -119,7 +158,7 @@ def _int(value) -> bool:
 
 
 class _Assertion:
-    def __call__(self, func):
+    def __call__(self, func: _F) -> _F:
         """As a decorator: each call of func is its own block, so recursion,
         threads and coroutine functions each check their own queries."""
         if inspect.iscoroutinefunction(func):
@@ -129,28 +168,32 @@ class _Assertion:
                 with copy.copy(self):
                     return await func(*args, **kwargs)
 
-            return async_wrapper
+            return cast("_F", async_wrapper)
 
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
             with copy.copy(self):
                 return func(*args, **kwargs)
 
-        return wrapper
+        return cast("_F", wrapper)
 
-    def __enter__(self):
+    def __enter__(self) -> Queries:
         self._capture = capture()
         self.queries = self._capture.__enter__()
         return self.queries
 
-    def __exit__(self, exc_type, exc, tb):
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
+    ) -> None:
         self._capture.__exit__(exc_type, exc, tb)
         if exc_type is not None:
-            return False
+            return
         message = self._check(self.queries)
         if message:
             raise AssertionError(message)
-        return False
+
+    def _check(self, queries: Queries) -> str | None:
+        raise NotImplementedError
 
 
 # --- query / only / writes -----------------------------------------------
