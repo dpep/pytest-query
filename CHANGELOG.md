@@ -21,8 +21,8 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   and the traceback ends at your line; `--full-trace` shows the rest. Async
   queries, from Django's async ORM and views or SQLAlchemy's asyncio, show the
   line that awaited them.
-- A table name that looks like a typo of a model's table is refused, with a
-  guess.
+- A table name that looks like a typo of a model's table, or like SQL, is
+  refused, with the fix.
 - Queries to ignore: the `query_ignore` ini option for the run, the
   `query_ignore` marker for a test, and `ignoring()` for a block. A str is text
   the SQL contains and a compiled regex is searched, as in `matching=`.

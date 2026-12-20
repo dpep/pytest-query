@@ -46,3 +46,16 @@ def test_a_near_miss_is_refused_with_a_guess(assertion, guess):
 def test_a_known_or_unrelated_name_is_allowed(target):
     with assert_no_queries(target):
         pass
+
+
+@pytest.mark.parametrize("target", ["COUNT(*)", "FROM users", "users\n", "*"])
+def test_sql_given_as_a_table_name_is_refused(target):
+    with pytest.raises(ValueError, match=r"can't be a table name; to match SQL, use a compiled regex: re\.compile"):
+        assert_no_queries(target)
+    with pytest.raises(ValueError, match="can't be a table name"):
+        assert_no_n_plus_one(on=[target])
+
+
+def test_a_bare_keyword_is_left_alone():
+    with assert_no_queries("SELECT"):  # a table could be named that
+        pass

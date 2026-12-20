@@ -223,6 +223,9 @@ schema-qualified one (`reporting.orders`). A raw table close to a model's
 table, such as a temporary `shop_users` beside the `shop_user` model, needs the
 regex.
 
+A str with whitespace, `(` or `*` in it, such as `"COUNT(*)"`, is SQL rather
+than a table name, and is refused the same way.
+
 
 ## Databases
 

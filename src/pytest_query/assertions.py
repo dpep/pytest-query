@@ -144,9 +144,19 @@ def assert_no_n_plus_one(
 # --- shared --------------------------------------------------------------
 
 
+# in a str target, these mean SQL, which would never match a table name
+_SQL_IN_A_NAME = re.compile(r"[\s(*]")
+
+
 def _key(target):
     """A regex stays a pattern; anything else is a Table."""
-    return target if is_pattern(target) else table(target)
+    if is_pattern(target):
+        return target
+    if isinstance(target, str) and _SQL_IN_A_NAME.search(target):
+        raise ValueError(
+            f"{target!r} can't be a table name; to match SQL, use a compiled regex: re.compile(r'{re.escape(target)}')"
+        )
+    return table(target)
 
 
 def _hit(query, key, writes=False) -> bool:
