@@ -7,10 +7,12 @@ with an expected count: an int, a (min, max) tuple, or None ("at least once").
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import inspect
 import re
+import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from types import TracebackType
@@ -157,25 +159,17 @@ def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-class _Assertion:
+class _Assertion(contextlib.ContextDecorator):
     def __call__(self, func: _F) -> _F:
-        """As a decorator: each call of func is its own block, so recursion,
-        threads and coroutine functions each check their own queries."""
-        if inspect.iscoroutinefunction(func):
+        """As a decorator, each call of func is its own block, checked when
+        the call returns: for a generator, when it is exhausted."""
+        if sys.version_info >= (3, 15):
+            return super().__call__(func)
+        return _decorate(self, func)
 
-            @functools.wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                with copy.copy(self):
-                    return await func(*args, **kwargs)
-
-            return cast("_F", async_wrapper)
-
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs):
-            with copy.copy(self):
-                return func(*args, **kwargs)
-
-        return cast("_F", wrapper)
+    def _recreate_cm(self) -> _Assertion:
+        # ContextDecorator's hook for a fresh context manager per call
+        return copy.copy(self)
 
     def __enter__(self) -> Queries:
         self._capture = capture()
@@ -194,6 +188,41 @@ class _Assertion:
 
     def _check(self, queries: Queries) -> str | None:
         raise NotImplementedError
+
+
+def _decorate(cm: _Assertion, func: _F) -> _F:
+    """ContextDecorator.__call__ from Python 3.15, which runs coroutine and
+    generator functions' bodies inside the block."""
+    wrapper = functools.wraps(func)
+    if inspect.isasyncgenfunction(func):
+
+        async def asyncgen_inner(*args, **kwargs):
+            with cm._recreate_cm():
+                async with contextlib.aclosing(func(*args, **kwargs)) as gen:
+                    async for value in gen:
+                        yield value
+
+        return cast("_F", wrapper(asyncgen_inner))
+    if inspect.iscoroutinefunction(func):
+
+        async def async_inner(*args, **kwargs):
+            with cm._recreate_cm():
+                return await func(*args, **kwargs)
+
+        return cast("_F", wrapper(async_inner))
+    if inspect.isgeneratorfunction(func):
+
+        def gen_inner(*args, **kwargs):
+            with cm._recreate_cm(), contextlib.closing(func(*args, **kwargs)) as gen:
+                return (yield from gen)
+
+        return cast("_F", wrapper(gen_inner))
+
+    def inner(*args, **kwargs):
+        with cm._recreate_cm():
+            return func(*args, **kwargs)
+
+    return cast("_F", wrapper(inner))
 
 
 # --- query / only / writes -----------------------------------------------
