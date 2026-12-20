@@ -9,6 +9,8 @@ from sqlalchemy import create_engine, text
 
 from pytest_query import assert_no_queries, assert_queries
 
+pytest_plugins = ["pytester"]
+
 FAILED = "expected block not to query the database"
 
 
@@ -69,3 +71,32 @@ def test_decorates_a_classmethod_or_staticmethod(conn):
     for method in (Repo.by_class, Repo().by_class, Repo.static, Repo().static):
         with pytest.raises(AssertionError, match=FAILED):
             method()
+
+
+TRACEBACK_TEST = """
+import pytest
+from sqlalchemy import create_engine, text
+from pytest_query import assert_no_queries, assert_queries
+
+def query():
+    with create_engine("sqlite://").connect() as conn:
+        conn.execute(text("SELECT 1"))
+
+def test_block():
+    with assert_no_queries():
+        query()
+
+@assert_no_queries()
+def test_decorated():
+    query()
+
+def test_refused():
+    assert_queries(at_least=-1)
+"""
+
+
+def test_tracebacks_end_at_the_callers_line(pytester):
+    pytester.makepyfile(TRACEBACK_TEST)
+    result = pytester.runpytest("-p", "no:cacheprovider", "-p", "no:django")
+    result.assert_outcomes(failed=3)
+    assert "pytest_query/" not in result.stdout.str()

@@ -21,7 +21,7 @@ from typing import Any, Never, TypeAlias, TypeVar, cast
 from . import formatter as F
 from .capture import capture
 from .queries import Queries, check_pattern
-from .query import Pattern, Table, Target, is_pattern, same_table, table
+from .query import Pattern, Table, Target, hide_own_errors, is_pattern, same_table, table
 
 __all__ = [
     "assert_n_plus_one",
@@ -39,6 +39,8 @@ Count: TypeAlias = "int | tuple[int | None, int | None]"
 Targets: TypeAlias = "Target | Mapping[Any, Count]"
 
 _F = TypeVar("_F", bound=Callable[..., Any])
+
+__tracebackhide__ = hide_own_errors
 
 
 # --- public API ----------------------------------------------------------
