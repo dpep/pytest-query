@@ -431,27 +431,24 @@ def test_async_queries_keep_the_call_site_that_awaited_them(async_client):
     assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.backtrace)
 
 
-def test_known_tables_are_the_models_and_the_databases_tables():
+def test_known_tables_are_the_models_tables_not_the_databases():
     from pytest_query.backends import django
 
     with connection.cursor() as cursor:
         cursor.execute("CREATE TABLE raw_things (id int)")
-    with capture_queries() as queries:
-        known = django.known_tables()
-    assert {"users", "posts", "django_content_type", "raw_things"} <= known
-    assert len(queries) == 0  # its introspection isn't the block's
+    known = django.known_tables()
+    assert {"users", "posts", "posts_tags", "django_content_type"} <= known  # an M2M's table too
+    assert "raw_things" not in known
 
 
-def test_known_tables_are_unknown_when_a_database_cant_be_read(monkeypatch):
-    from pytest_query.backends import django
-
-    monkeypatch.setattr(type(connection.introspection), "table_names", lambda *_, **__: 1 / 0)
-    assert django.known_tables() is None
+def test_a_table_name_target_adds_no_query_of_its_own(django_assert_num_queries):
+    with django_assert_num_queries(1), assert_queries("users", exactly=1):
+        User.objects.count()
 
 
 def test_a_typo_of_a_real_table_is_refused(user):
     with (
-        pytest.raises(ValueError, match=r"'ordres' names no known table; did you mean 'orders'\?"),
+        pytest.raises(ValueError, match=r"'ordres' names no model's table; did you mean 'orders'\?"),
         assert_no_queries("ordres"),
     ):
         pass

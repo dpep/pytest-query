@@ -25,16 +25,7 @@ def several_databases() -> bool | None:
     return django.several_databases()
 
 
-_known: set[str] | None = None
-
-
-def known_tables(*, fresh: bool = False) -> set[str] | None:
-    """Every table the ORMs' models and the databases know, schema-qualified
-    outside the default schema; None when that can't be vouched for (a
-    database that can't be read, or nothing known). Read once, again when
-    fresh. Its queries are never captured."""
-    global _known
-    if _known is None or fresh:
-        found = [django.known_tables(), sqlalchemy.known_tables()]
-        _known = None if None in found else set().union(*found) or None
-    return _known
+def known_tables() -> set[str]:
+    """Every table the ORMs' models map to, schema-qualified where the model
+    says. Read from the models alone: no database is touched."""
+    return django.known_tables() | sqlalchemy.known_tables()

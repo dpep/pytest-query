@@ -52,26 +52,16 @@ def several_databases() -> bool | None:
     return len(settings.DATABASES) > 1
 
 
-def known_tables() -> set[str] | None:
-    """The models' tables, auto-created ones included, and every database's
-    tables and views; None if a database can't be read (pytest-django refuses
-    one a test didn't ask for)."""
+def known_tables() -> set[str]:
+    """The models' tables, auto-created ones (an M2M's) included."""
     try:
         from django.apps import apps
         from django.conf import settings
-        from django.db import connections
     except ImportError:
         return set()
     if not settings.configured:
         return set()
-    names = {model._meta.db_table for model in apps.get_models(include_auto_created=True)}
-    try:
-        with capture.unrecorded():
-            for db in connections.all():
-                names.update(db.introspection.table_names(include_views=True))
-    except Exception:  # noqa: BLE001 - any failure leaves the tables unknown
-        return None
-    return names
+    return {model._meta.db_table for model in apps.get_models(include_auto_created=True)}
 
 
 def _hook_requests():

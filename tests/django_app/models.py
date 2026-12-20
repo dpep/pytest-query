@@ -20,9 +20,17 @@ class Admin(User):
         proxy = True
 
 
+class Tag(models.Model):
+    name = models.CharField(max_length=50)
+
+    class Meta:
+        db_table = "tags"
+
+
 class Post(models.Model):
     user = models.ForeignKey(User, related_name="posts", on_delete=models.CASCADE)
     title = models.CharField(max_length=50)
+    tags = models.ManyToManyField(Tag)
 
     class Meta:
         db_table = "posts"

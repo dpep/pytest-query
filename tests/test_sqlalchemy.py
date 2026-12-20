@@ -1,10 +1,10 @@
 import asyncio
 import re
-import weakref
 
 import pytest
-from sqlalchemy import ForeignKey, String, create_engine, select, text, update
+from sqlalchemy import ForeignKey, String, create_engine, event, select, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, selectinload
+from sqlalchemy.pool import StaticPool
 
 from pytest_query import (
     assert_n_plus_one,
@@ -189,38 +189,29 @@ def test_database_names_are_short_and_stable(url, name):
     assert database_name(make_url(url)) == name
 
 
-def test_known_tables_are_the_models_and_the_engines_tables(tmp_path, monkeypatch):
+def test_known_tables_are_the_mapped_tables_not_the_databases():
     from pytest_query.backends import sqlalchemy
 
-    monkeypatch.setattr(sqlalchemy, "_engines", weakref.WeakSet())  # none left from other tests
-    engine = create_engine("sqlite://")
-    with engine.connect() as conn:
-        conn.execute(text(f"ATTACH DATABASE '{tmp_path}/other.db' AS other"))
+    with create_engine("sqlite://").connect() as conn:
         conn.execute(text("CREATE TABLE raw_things (id int)"))
-        conn.execute(text("CREATE TABLE other.things (id int)"))
-        conn.commit()
-        with capture_queries() as queries:
-            known = sqlalchemy.known_tables()
-    assert {"authors", "books", "raw_things", "other.things"} <= known
-    assert len(queries) == 0  # its introspection isn't the block's
+        known = sqlalchemy.known_tables()
+    assert {"authors", "books"} <= known
+    assert "raw_things" not in known
 
 
-def test_known_tables_are_unknown_with_an_asyncio_engine(monkeypatch):
-    from sqlalchemy.ext.asyncio import create_async_engine
-
-    from pytest_query.backends import sqlalchemy
-
-    monkeypatch.setattr(sqlalchemy, "_engines", weakref.WeakSet())
-
-    async def connect():
-        engine = create_async_engine("sqlite+aiosqlite://")
-        async with engine.connect():
-            pass
-        return engine
-
-    engine = asyncio.run(connect())
-    assert sqlalchemy.known_tables() is None
-    asyncio.run(engine.dispose())
+def test_a_table_name_target_leaves_the_database_alone():
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    sent = []
+    event.listen(engine, "before_cursor_execute", lambda *args: sent.append(args[2]))
+    with Session(engine) as session:
+        session.add(Author(name="ada"))
+        session.flush()  # uncommitted: anything that resets the connection loses it
+        sent.clear()
+        with assert_queries("authors", exactly=1):
+            found = session.scalar(select(Author.name))
+    assert found == "ada"
+    assert len(sent) == 1
 
 
 def test_a_table_name_target_leaves_an_asyncio_database_alone():

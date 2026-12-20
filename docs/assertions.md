@@ -209,17 +209,19 @@ Patterns skip SQL comments, so a query-log tag can't satisfy one.
 
 ## Typos
 
-A table name close to a known table, but not one of them, is refused before
-the block runs:
+A table name close to one of your models' tables, but not one of them, is
+refused before the block runs:
 
 ```
-ValueError: 'shop_usr' names no known table; did you mean 'shop_user'? To target it anyway, use a compiled regex: re.compile(r'\bshop_usr\b')
+ValueError: 'shop_usr' names no model's table; did you mean 'shop_user'? To target it anyway, use a compiled regex: re.compile(r'\bshop_usr\b')
 ```
 
-A name close to none passes, so system catalogs, temporary tables and other
-schemas still work. The known tables are your models' tables and the
-databases' own. The check is off where those can't be read: with a SQLAlchemy
-asyncio engine, and in a Django test that didn't request every database.
+The check reads your models, never the database: Django's models (an M2M's
+table included) and SQLAlchemy's mapped tables. Names compare ignoring case, as
+unquoted SQL names do. A name close to no model's table passes, and so does a
+schema-qualified one (`reporting.orders`). A raw table close to a model's
+table, such as a temporary `shop_users` beside the `shop_user` model, needs the
+regex.
 
 
 ## Databases

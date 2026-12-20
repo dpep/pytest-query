@@ -19,6 +19,7 @@ from collections.abc import Callable, Collection, Mapping
 from types import TracebackType
 from typing import Any, Never, TypeAlias, TypeVar, cast
 
+from . import backends
 from . import formatter as F
 from .capture import capture
 from .queries import Queries, check_pattern
@@ -211,40 +212,31 @@ class _Assertion(contextlib.ContextDecorator):
         raise NotImplementedError
 
 
-def _known_tables(*, fresh=False):
-    from . import backends
-
-    return backends.known_tables(fresh=fresh)
-
-
 def _refuse_typos(names):
-    """A table name the database doesn't know, but close to one it does, is a
-    typo, which would pass any count that allows zero. A name close to none
-    passes: system catalogs, temporary tables and other schemas go unlisted."""
+    """A table name close to a model's table, but not one, is a typo, which
+    would pass any count that allows zero. A schema-qualified name, or one
+    close to no model's table, passes: raw tables and other schemas aren't
+    models."""
     if not names:
         return
-    known = _known_tables()
+    known = backends.known_tables()
     for name in names:
-        guess = known and _guess(name, known)
-        if guess and not _known(name, _known_tables(fresh=True) or ()):
+        guess = "." not in name and _guess(name, known)
+        if guess:
             pattern = rf"\b{re.escape(name)}\b"
             raise ValueError(
-                f"{name!r} names no known table; did you mean {guess!r}? "
+                f"{name!r} names no model's table; did you mean {guess!r}? "
                 f"To target it anyway, use a compiled regex: re.compile(r'{pattern}')"
             )
 
 
-def _known(name, known) -> bool:
-    return any(same_table(name, k) for k in known)
-
-
 def _guess(name, known) -> str | None:
     """The known table name most likely misspells; None if name is known or
-    close to none. Case is ignored, as it is in unquoted SQL names."""
-    if _known(name, known):
+    close to none."""
+    if any(same_table(name, k) for k in known):
         return None
     bare = {k.rsplit(".", 1)[-1].lower(): k for k in known}
-    close = difflib.get_close_matches(name.rsplit(".", 1)[-1].lower(), bare, n=1)
+    close = difflib.get_close_matches(name.lower(), bare, n=1)
     return bare[close[0]] if close else None
 
 
