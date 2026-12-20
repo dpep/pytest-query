@@ -1,4 +1,5 @@
-from pytest_query import Queries, Query, formatter
+from pytest_query import Queries, Query, capture_queries, formatter
+from pytest_query.capture import begin_run, end_run, record
 from pytest_query.query import Table, same_table
 
 
@@ -38,3 +39,20 @@ def test_listing_names_databases_when_there_are_several(monkeypatch):
     monkeypatch.setattr("pytest_query.backends.several_databases", lambda: True)
     query = Query("SELECT * FROM audits", params=[1], database="replica")
     assert formatter.listing(Queries([query])) == "  - SELECT * FROM audits  [1]  (audits @replica)"
+
+
+def test_a_nested_run_leaves_the_outer_one_running():
+    # a request (outer) that runs a task eagerly (inner)
+    with capture_queries() as queries:
+        begin_run()
+        record("SELECT * FROM users")
+        begin_run()
+        record("SELECT * FROM posts")
+        end_run()
+        record("SELECT * FROM users")
+        end_run()
+        record("SELECT * FROM users")
+    request, task, rest_of_request, outside = queries
+    assert rest_of_request.run == request.run is not None
+    assert task.run not in (None, request.run)
+    assert outside.run is None

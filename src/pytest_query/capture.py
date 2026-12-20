@@ -89,7 +89,7 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
         database=database,
         backtrace=_call_site(outer_frame),
         thread=threading.get_ident(),
-        run=_run.get(),
+        run=_current_run(),
     )
     # under the lock, so nothing lands in a capture after it closes
     with _active_lock:
@@ -134,18 +134,25 @@ def ignoring(*patterns):
 
 # --- runs: one request or task -------------------------------------------
 
-_run: ContextVar = ContextVar("pytest_query_run", default=None)
+# the runs in progress, innermost last: a task run eagerly inside a request
+# is its own run, and the request's resumes when it ends
+_runs: ContextVar[tuple[int, ...]] = ContextVar("pytest_query_runs", default=())
 _run_ids = itertools.count(1)
 
 
 def begin_run():
     """Starts a unit of work (a request or a task). Queries made in one
     are kept apart from queries made in another when finding N+1s."""
-    _run.set(next(_run_ids))
+    _runs.set((*_runs.get(), next(_run_ids)))
 
 
 def end_run():
-    _run.set(None)
+    _runs.set(_runs.get()[:-1])
+
+
+def _current_run() -> int | None:
+    runs = _runs.get()
+    return runs[-1] if runs else None
 
 
 # --- call site -----------------------------------------------------------
