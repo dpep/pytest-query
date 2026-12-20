@@ -245,7 +245,9 @@ one database share its name, so every in-memory engine is `:memory:`.
 Every assertion is a decorator, on a function, a coroutine function, a
 generator or an async generator, a yield fixture, or above `@classmethod` and
 `@staticmethod`. Each call is its own block, checked when the call returns; a
-generator's block is checked when it finishes.
+generator's block is checked when it finishes. The check runs after your
+function has returned, so the failure's traceback has no line of yours; the
+listing's `from` lines say where each query ran.
 
 ```python
 class TestCheckout:

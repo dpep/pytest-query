@@ -18,7 +18,8 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   functions, generators, async generators, yield fixtures, classmethods and
   staticmethods.
 - Failures list every query with its params, tables, database and call site,
-  and the traceback ends at your line; `--full-trace` shows the rest. Async
+  and the traceback shows none of pytest-query's frames; `--full-trace` shows
+  them. Async
   queries, from Django's async ORM and views or SQLAlchemy's asyncio, show the
   line that awaited them.
 - A table name that looks like a typo of a model's table, or like SQL, is
