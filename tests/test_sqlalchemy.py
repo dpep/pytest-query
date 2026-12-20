@@ -221,3 +221,19 @@ def test_known_tables_are_unknown_with_an_asyncio_engine(monkeypatch):
     engine = asyncio.run(connect())
     assert sqlalchemy.known_tables() is None
     asyncio.run(engine.dispose())
+
+
+def test_a_table_name_target_leaves_an_asyncio_database_alone():
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite://")  # one connection: dropping it drops the database
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSession(engine) as session:
+            with assert_queries("authors"):
+                (await session.scalars(select(Author))).all()
+            (await session.scalars(select(Author))).all()
+        await engine.dispose()
+
+    asyncio.run(run())

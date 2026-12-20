@@ -51,7 +51,7 @@ path = "src/pytest_query/__init__.py"
 
 # Allowlist so untracked local files never ship.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "CHANGELOG.md", "LICENSE.txt", "README.md", "pyproject.toml"]
+only-include = ["src", "tests", "docs", "CHANGELOG.md", "LICENSE.txt", "README.md", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tests.django_app.settings"

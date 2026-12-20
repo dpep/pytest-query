@@ -41,6 +41,8 @@ def known_tables() -> set[str] | None:
         return set()
     names = {table.fullname for registry in _all_registries() for table in registry.metadata.tables.values()}
     engines = {engine.pool: engine for engine in list(_engines)}  # execution_options() copies share a pool
+    if any(engine.dialect.is_async for engine in engines.values()):
+        return None  # reading one from sync code resets, and can drop, its pooled connection
     try:
         with capture.unrecorded():
             for engine in engines.values():
@@ -49,7 +51,7 @@ def known_tables() -> set[str] | None:
                     prefix = "" if schema == inspector.default_schema_name else f"{schema}."
                     names.update(prefix + name for name in inspector.get_table_names(schema))
                     names.update(prefix + name for name in inspector.get_view_names(schema))
-    except Exception:  # noqa: BLE001 - any failure (an asyncio engine can't be read from sync code) leaves the tables unknown
+    except Exception:  # noqa: BLE001 - any failure leaves the tables unknown
         return None
     return names
 
