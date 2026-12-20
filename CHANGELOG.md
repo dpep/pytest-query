@@ -9,3 +9,9 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   managers and decorators
 - `capture_queries`, returning the block's queries for custom assertions
 - the SQL reader from rspec-query, plus Django's `%s` placeholders
+- decorating functions, coroutine functions, generators, async generators,
+  yield fixtures, classmethods and staticmethods; each call is its own block
+- a table name that looks like a typo of a known table is refused, with a
+  guess; a compiled regex targets an unlisted table anyway
+- failures and refusals point at your line; `--full-trace` shows the library's
+  frames
