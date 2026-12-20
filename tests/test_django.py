@@ -1,6 +1,7 @@
 import asyncio
 import re
 import threading
+from types import MappingProxyType
 
 import pytest
 from django.db import connection, transaction
@@ -81,6 +82,8 @@ def test_counts(user):
     with assert_queries(Order, exactly=2):
         checkout(user)
     with assert_queries({"users": 1, Order: 2, "payments": (1, None)}):
+        checkout(user)
+    with assert_queries(MappingProxyType({"users": 1, Order: 2})):
         checkout(user)
 
     with (

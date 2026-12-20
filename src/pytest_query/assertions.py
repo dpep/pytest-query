@@ -244,7 +244,7 @@ class _QueryAssertion(_Assertion):
         self.dict_given = False
 
         for target in targets:
-            if isinstance(target, dict):
+            if isinstance(target, Mapping):
                 self.dict_given = self.dict_given or bool(target)
                 for t, count in target.items():
                     self._expect(t, self._validate_count(t, count))
