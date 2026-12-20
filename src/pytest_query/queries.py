@@ -24,6 +24,9 @@ class Queries(Sequence):
             return self._narrow(self._queries[index])
         return self._queries[index]
 
+    def __iter__(self):
+        return iter(self._queries)
+
     def __len__(self):
         return len(self._queries)
 

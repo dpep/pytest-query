@@ -40,28 +40,18 @@ _install_lock = threading.Lock()
 
 
 class _LiveQueries(Queries):
-    """The Queries a capture yields: filled in as the block runs."""
+    """The Queries a capture yields: filled in as the block runs, fixed once
+    it exits."""
 
     def __init__(self):
         super().__init__()
-        self._items = []
-        self._lock = threading.Lock()
-
-    @property
-    def _queries(self):
-        with self._lock:
-            return tuple(self._items)
-
-    @_queries.setter
-    def _queries(self, value):  # Queries.__init__ assigns it
-        pass
+        self._queries = []
 
     def _append(self, query):
-        with self._lock:
-            self._items.append(query)
+        self._queries.append(query)
 
-    def freeze(self) -> Queries:
-        return Queries(self._queries)
+    def _close(self):
+        self._queries = tuple(self._queries)
 
 
 @contextmanager
@@ -77,7 +67,9 @@ def capture():
         yield queries
     finally:
         with _active_lock:
-            _active.remove(queries)
+            # by identity: Queries compare by contents, and nested captures can match
+            _active[:] = [q for q in _active if q is not queries]
+            queries._close()
 
 
 def record(sql, params=None, many=False, database=None):
@@ -97,10 +89,10 @@ def record(sql, params=None, many=False, database=None):
         thread=threading.get_ident(),
         run=_run.get(),
     )
+    # under the lock, so nothing lands in a capture after it closes
     with _active_lock:
-        targets = list(_active)
-    for queries in targets:
-        queries._append(query)
+        for queries in _active:
+            queries._append(query)
 
 
 # --- ignore --------------------------------------------------------------

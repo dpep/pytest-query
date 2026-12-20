@@ -124,7 +124,6 @@ class _Assertion(ContextDecorator):
 
     def __exit__(self, exc_type, exc, tb):
         self._capture.__exit__(exc_type, exc, tb)
-        self.queries = self.queries.freeze()
         if exc_type is not None:
             return False
         message = self._check(self.queries)

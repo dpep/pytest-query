@@ -100,3 +100,12 @@ def test_matching(session):
     with assert_queries("authors", matching=re.compile(r"WHERE"), exactly=1):
         session.scalars(select(Author).where(Author.name == "ada")).all()
         session.scalars(select(Author)).all()
+
+
+def test_nested_captures_each_keep_their_own_queries(session):
+    with capture_queries() as outer:
+        with capture_queries() as inner:
+            session.scalars(select(Author)).all()
+        session.scalars(select(Book)).all()
+    assert inner.tables == ["authors"]
+    assert outer.tables == ["authors", "books"]
