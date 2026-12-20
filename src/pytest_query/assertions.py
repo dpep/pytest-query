@@ -7,9 +7,11 @@ with an expected count: an int, a (min, max) tuple, or None ("at least once").
 
 from __future__ import annotations
 
+import copy
+import functools
+import inspect
 import re
 from collections import Counter
-from contextlib import ContextDecorator
 
 from . import formatter as F
 from .capture import capture
@@ -116,7 +118,26 @@ def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-class _Assertion(ContextDecorator):
+class _Assertion:
+    def __call__(self, func):
+        """As a decorator: each call of func is its own block, so recursion,
+        threads and coroutine functions each check their own queries."""
+        if inspect.iscoroutinefunction(func):
+
+            @functools.wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                with copy.copy(self):
+                    return await func(*args, **kwargs)
+
+            return async_wrapper
+
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            with copy.copy(self):
+                return func(*args, **kwargs)
+
+        return wrapper
+
     def __enter__(self):
         self._capture = capture()
         self.queries = self._capture.__enter__()

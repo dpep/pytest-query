@@ -1,3 +1,4 @@
+import asyncio
 import re
 
 import pytest
@@ -109,3 +110,25 @@ def test_nested_captures_each_keep_their_own_queries(session):
         session.scalars(select(Book)).all()
     assert inner.tables == ["authors"]
     assert outer.tables == ["authors", "books"]
+
+
+def test_decorates_a_coroutine_function(session):
+    @assert_no_queries()
+    async def load():
+        session.scalars(select(Author)).all()
+
+    with pytest.raises(AssertionError, match="expected block not to query the database"):
+        asyncio.run(load())
+
+
+def test_each_call_of_a_decorated_function_is_its_own_block(session):
+    @assert_no_queries("authors")
+    def load(depth):
+        if depth:
+            load(depth - 1)
+            session.scalars(select(Author)).all()  # in the outer call's block only
+        else:
+            session.scalars(select(Book)).all()
+
+    with pytest.raises(AssertionError, match="expected block not to query 'authors'"):
+        load(1)
