@@ -157,3 +157,15 @@ def test_asyncio_queries_have_call_sites():
     queries = asyncio.run(run())
     assert queries[0].source.startswith("tests/test_sqlalchemy.py:")
     assert queries[0].source.endswith(" in lookup")
+
+
+def test_each_engine_is_its_own_database():
+    engines = [create_engine("sqlite://"), create_engine("sqlite://")]
+    with assert_no_n_plus_one(), capture_queries() as queries:
+        for engine in engines:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1")).all()
+    first, second = queries
+    assert first.database.startswith("sqlite")
+    assert second.database.startswith("sqlite")
+    assert first.database != second.database

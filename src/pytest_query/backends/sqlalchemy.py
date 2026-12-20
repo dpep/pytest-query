@@ -3,6 +3,10 @@ on every thread."""
 
 from __future__ import annotations
 
+import threading
+import weakref
+from collections import Counter
+
 from .. import capture
 from ..query import Table
 
@@ -21,8 +25,26 @@ def install() -> bool:
 def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
     if not capture._active:
         return
-    url = conn.engine.url
-    capture.record(statement, parameters, executemany, url.database or url.drivername, outer_frame=_awaiting_frame())
+    capture.record(statement, parameters, executemany, _database(conn.engine), outer_frame=_awaiting_frame())
+
+
+_names: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # engine => its name
+_names_taken: Counter = Counter()
+_names_lock = threading.Lock()
+
+
+def _database(engine) -> str:
+    """A name for each engine: its database, or driver for an in-memory one,
+    with #2, #3... for later engines of the same name, so two engines'
+    queries are never one database's."""
+    with _names_lock:
+        name = _names.get(engine)
+        if name is None:
+            base = engine.url.database or engine.url.drivername
+            _names_taken[base] += 1
+            count = _names_taken[base]
+            name = _names[engine] = base if count == 1 else f"{base}#{count}"
+        return name
 
 
 def _awaiting_frame():

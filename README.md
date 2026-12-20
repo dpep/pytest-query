@@ -236,7 +236,9 @@ expected block to only query 'users' exactly 1 time and 'orders' exactly 1 time
 The call site is the nearest line of your code, outside installed packages and
 the standard library, relative to the project root. In a project with more
 than one database, the tables end with the query's database, as in
-`(audits @replica)`. A query from another thread ends with `(other thread)`.
+`(audits @replica)`: a Django database alias, or for SQLAlchemy the engine's
+database (its driver, in memory), with `#2` and on for later engines of the
+same name. A query from another thread ends with `(other thread)`.
 
 
 ## Ignored queries
@@ -261,7 +263,8 @@ Under pytest, a change made inside a test lasts for that test.
 ## Models
 
 A Django model matches its `db_table` on the databases the router sends it to.
-A SQLAlchemy model or `Table` matches its table name. An abstract model raises,
+A SQLAlchemy model or `Table` matches its table name on every engine, like a
+bare table name: SQLAlchemy doesn't tie a model to an engine. An abstract model raises,
 and so do a proxy model and a single-table-inheritance subclass: they share
 their parent's table, so their queries can't be told apart. The error names the
 target to use instead.
