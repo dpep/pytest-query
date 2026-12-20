@@ -1,7 +1,7 @@
 import pytest
 
 from pytest_query import Queries, Query, capture_queries, formatter
-from pytest_query.capture import begin_run, end_run, record
+from pytest_query.capture import record, run
 from pytest_query.query import Table, same_table
 
 
@@ -52,13 +52,11 @@ def test_listing_names_databases_when_there_are_several(monkeypatch):
 def test_a_nested_run_leaves_the_outer_one_running():
     # a request (outer) that runs a task eagerly (inner)
     with capture_queries() as queries:
-        begin_run()
-        record("SELECT * FROM users")
-        begin_run()
-        record("SELECT * FROM posts")
-        end_run()
-        record("SELECT * FROM users")
-        end_run()
+        with run():
+            record("SELECT * FROM users")
+            with run():
+                record("SELECT * FROM posts")
+            record("SELECT * FROM users")
         record("SELECT * FROM users")
     request, task, rest_of_request, outside = queries
     assert rest_of_request.run == request.run is not None

@@ -1,4 +1,5 @@
-from django.http import JsonResponse
+from django.core.signals import request_finished
+from django.http import JsonResponse, StreamingHttpResponse
 from django.urls import path
 
 from .models import User
@@ -15,4 +16,30 @@ def user(request, pk):
     return JsonResponse({"name": User.objects.get(pk=pk).name})
 
 
-urlpatterns = [path("users", users), path("users/<int:pk>", user)]
+def stream(request):
+    def rows():
+        yield User.objects.get(pk=request.GET["pk"]).name
+
+    return StreamingHttpResponse(rows())
+
+
+def astream(request):
+    async def rows():
+        yield (await User.objects.aget(pk=request.GET["pk"])).name
+
+    return StreamingHttpResponse(rows())
+
+
+def stray_finish(request):
+    User.objects.first()
+    request_finished.send(sender=None)  # as a response closed twice does
+    return JsonResponse({"name": User.objects.first().name})
+
+
+urlpatterns = [
+    path("users", users),
+    path("users/<int:pk>", user),
+    path("stream", stream),
+    path("astream", astream),
+    path("stray_finish", stray_finish),
+]

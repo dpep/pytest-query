@@ -16,13 +16,13 @@ import sysconfig
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 
 from . import sql as SQL
 from .queries import Queries
 from .query import Query
 
-__all__ = ["begin_run", "capture", "end_run", "ignore", "record"]
+__all__ = ["begin_run", "capture", "end_run", "ignore", "record", "run"]
 
 #: Queries that don't count: "transaction" (BEGIN, COMMIT, ROLLBACK and
 #: savepoints), or a compiled regex searched in the SQL, comments included,
@@ -91,7 +91,7 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
         database=database,
         backtrace=_call_site(outer_frame),
         thread=threading.get_ident(),
-        run=_current_run(),
+        run=_run.get(),
     )
     # under the lock, so nothing lands in a capture after it closes
     with _active_lock:
@@ -136,25 +136,31 @@ def ignoring(*patterns: str | re.Pattern[str]) -> Iterator[None]:
 
 # --- runs: one request or task -------------------------------------------
 
-# the runs in progress, innermost last: a task run eagerly inside a request
-# is its own run, and the request's resumes when it ends
-_runs: ContextVar[tuple[int, ...]] = ContextVar("pytest_query_runs", default=())
+# the run in progress: a task run eagerly inside a request is its own run,
+# and resetting its token resumes the request's
+_run: ContextVar[int | None] = ContextVar("pytest_query_run", default=None)
 _run_ids = itertools.count(1)
 
 
-def begin_run() -> None:
-    """Starts a unit of work (a request or a task). Queries made in one
-    are kept apart from queries made in another when finding N+1s."""
-    _runs.set((*_runs.get(), next(_run_ids)))
+def begin_run(run: int | None = None) -> Token[int | None]:
+    """Starts a unit of work (a request or a task), or resumes one by its id.
+    Queries made in one are kept apart from queries made in another when
+    finding N+1s. Pass the token to end_run."""
+    return _run.set(run or next(_run_ids))
 
 
-def end_run() -> None:
-    _runs.set(_runs.get()[:-1])
+def end_run(token: Token[int | None]) -> None:
+    _run.reset(token)
 
 
-def _current_run() -> int | None:
-    runs = _runs.get()
-    return runs[-1] if runs else None
+@contextmanager
+def run(run: int | None = None) -> Iterator[int]:
+    """A run for the block: a new one, or the one with this id."""
+    token = begin_run(run)
+    try:
+        yield _run.get()
+    finally:
+        end_run(token)
 
 
 # --- call site -----------------------------------------------------------

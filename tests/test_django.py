@@ -387,6 +387,20 @@ def test_a_model_on_another_database_says_which_it_looked_at(settings, user):
         User.objects.first()
 
 
+def test_a_request_is_one_run_however_it_ends(client, user):
+    with capture_queries() as queries:
+        client.get("/stray_finish")
+        unread = client.get(f"/stream?pk={user.pk}")
+        for _ in range(2):
+            b"".join(client.get(f"/stream?pk={user.pk}").streaming_content)
+        User.objects.first()
+    first, second, *streams, outside = queries
+    assert first.run == second.run is not None
+    assert len({q.run for q in streams}) == 2  # each request its own run
+    assert outside.run is None  # nothing leaked from the unread stream
+    unread.close()
+
+
 @pytest.mark.django_db(transaction=True)
 def test_async_client_and_async_orm_queries_run_on_another_thread(async_client):
     user = User.objects.create(name="ada")
@@ -395,6 +409,19 @@ def test_async_client_and_async_orm_queries_run_on_another_thread(async_client):
         asyncio.run(User.objects.afirst())
     assert len(queries) == 2
     assert all(q.thread != threading.get_ident() for q in queries)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_async_stream_is_read_in_its_request(async_client):
+    user = User.objects.create(name="ada")
+
+    async def read():
+        response = await async_client.get(f"/astream?pk={user.pk}")
+        return b"".join([chunk async for chunk in response.streaming_content])
+
+    with capture_queries() as queries:
+        assert asyncio.run(read()) == b"ada"
+    assert queries[0].run is not None
 
 
 @pytest.mark.django_db(transaction=True)
