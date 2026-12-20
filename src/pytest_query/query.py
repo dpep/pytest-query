@@ -10,15 +10,17 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 from . import sql as SQL
 
 if TYPE_CHECKING:
-    from sqlalchemy import Table as SATable
+    from sqlalchemy import FromClause
 
-__all__ = ["Pattern", "Query", "Table", "Target", "same_table", "table"]
+__all__ = ["Pattern", "Query", "Table", "TableTarget", "Target", "same_table", "table"]
 
 #: A pattern over the SQL: a compiled regex is searched, a str is a substring.
 Pattern: TypeAlias = "str | re.Pattern[str]"
-#: A table name, a Django or SQLAlchemy model, a SQLAlchemy Table, or a
-#: compiled regex searched in the SQL.
-Target: TypeAlias = "str | type | SATable | Table | re.Pattern[str]"
+#: A table name, a Django or SQLAlchemy model, or a SQLAlchemy Table
+#: (typed as FromClause, as ``Model.__table__`` is).
+TableTarget: TypeAlias = "str | type | FromClause | Table"
+#: A table target, or a compiled regex searched in the SQL.
+Target: TypeAlias = "TableTarget | re.Pattern[str]"
 
 
 @dataclass(frozen=True)
@@ -98,7 +100,7 @@ class Query:
         recursion shares one call stack."""
         return tuple(dict.fromkeys(self.backtrace))
 
-    def touches(self, target: Target, *, writes: bool = False) -> bool:
+    def touches(self, target: TableTarget, *, writes: bool = False) -> bool:
         """A table name, model or Table. writes: only the tables the query
         writes, not ones it reads in a subquery or join."""
         t = table(target)
@@ -120,7 +122,7 @@ def same_table(a: str, b: str) -> bool:
     return qualified.split(".")[-1] == bare
 
 
-def table(target: Target) -> Table:
+def table(target: TableTarget) -> Table:
     """A Table, from a table name, a Django model, a SQLAlchemy model or
     Table, or a Table."""
     if isinstance(target, Table):
