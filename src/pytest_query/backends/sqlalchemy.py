@@ -22,7 +22,21 @@ def _before_cursor_execute(conn, cursor, statement, parameters, context, execute
     if not capture._active:
         return
     url = conn.engine.url
-    capture.record(statement, parameters, executemany, url.database or url.drivername)
+    capture.record(statement, parameters, executemany, url.database or url.drivername, outer_frame=_awaiting_frame())
+
+
+def _awaiting_frame():
+    """Under asyncio, SQLAlchemy runs a statement in a greenlet whose stack
+    ends where it was spawned; the code awaiting it is on the parent
+    greenlet's stack."""
+    try:
+        from greenlet import getcurrent
+    except ImportError:
+        return None
+    current = getcurrent()
+    if getattr(current, "__sqlalchemy_greenlet_provider__", False) and current.parent is not None:
+        return current.parent.gr_frame
+    return None
 
 
 def table(target) -> Table | None:

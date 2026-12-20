@@ -132,3 +132,28 @@ def test_each_call_of_a_decorated_function_is_its_own_block(session):
 
     with pytest.raises(AssertionError, match="expected block not to query 'authors'"):
         load(1)
+
+
+def test_asyncio_queries_have_call_sites():
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    async def lookup(conn, author_id):
+        return (await conn.execute(select(Author).where(Author.id == author_id))).all()
+
+    async def run():
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with engine.connect() as conn:
+            with assert_no_n_plus_one(), capture_queries() as queries:
+                await lookup(conn, 1)  # one lookup here
+                await lookup(conn, 2)  # and another, from a different line
+            with assert_n_plus_one(on=Author):
+                for author_id in (1, 2):
+                    await lookup(conn, author_id)
+        await engine.dispose()
+        return queries
+
+    queries = asyncio.run(run())
+    assert queries[0].source.startswith("tests/test_sqlalchemy.py:")
+    assert queries[0].source.endswith(" in lookup")

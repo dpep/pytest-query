@@ -72,8 +72,10 @@ def capture():
             queries._close()
 
 
-def record(sql, params=None, many=False, database=None):
-    """Called by a backend for every query, on the thread that runs it."""
+def record(sql, params=None, many=False, database=None, outer_frame=None):
+    """Called by a backend for every query, on the thread that runs it.
+    outer_frame: where the caller's stack goes on when the query runs on a
+    stack of its own, such as a greenlet's."""
     if not _active:
         return
     sql = sql if isinstance(sql, str) else str(sql)
@@ -85,7 +87,7 @@ def record(sql, params=None, many=False, database=None):
         params=params,
         many=bool(many),
         database=database,
-        backtrace=_call_site(),
+        backtrace=_call_site(outer_frame),
         thread=threading.get_ident(),
         run=_run.get(),
     )
@@ -215,14 +217,14 @@ def _display(path: str) -> str:
     return path.removeprefix(root)
 
 
-def _call_site() -> tuple:
+def _call_site(outer_frame=None) -> tuple:
     """Your code's frames, innermost first, as "path:line in function"."""
     frames = []
-    frame = sys._getframe(2)
-    while frame is not None:
-        code = frame.f_code
-        frames.append((code.co_filename, frame.f_lineno, code.co_name))
-        frame = frame.f_back
+    for frame in (sys._getframe(2), outer_frame):
+        while frame is not None:
+            code = frame.f_code
+            frames.append((code.co_filename, frame.f_lineno, code.co_name))
+            frame = frame.f_back
 
     # cut whatever launched the run: the test runner and everything outward
     for i in range(len(frames) - 1, -1, -1):

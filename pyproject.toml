@@ -38,11 +38,12 @@ Changelog = "https://github.com/dpep/pytest-query/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
+  "aiosqlite",
   "django >= 5.2",
   "pytest >= 9.2.0",
   "pytest-django >= 4.5",
   "ruff",
-  "sqlalchemy >= 2.0",
+  "sqlalchemy[asyncio] >= 2.0",
 ]
 
 [tool.hatch.version]
