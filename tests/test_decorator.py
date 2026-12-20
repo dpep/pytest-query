@@ -52,3 +52,20 @@ def test_an_async_generator_function_queries_inside_the_block(conn):
     assert inspect.isasyncgenfunction(rows)
     with pytest.raises(AssertionError, match=FAILED):
         asyncio.run(consume())
+
+
+def test_decorates_a_classmethod_or_staticmethod(conn):
+    class Repo:
+        @assert_no_queries()
+        @classmethod
+        def by_class(cls):
+            conn.execute(text("SELECT 1"))
+
+        @assert_no_queries()
+        @staticmethod
+        def static():
+            conn.execute(text("SELECT 1"))
+
+    for method in (Repo.by_class, Repo().by_class, Repo.static, Repo().static):
+        with pytest.raises(AssertionError, match=FAILED):
+            method()

@@ -163,6 +163,8 @@ class _Assertion(contextlib.ContextDecorator):
     def __call__(self, func: _F) -> _F:
         """As a decorator, each call of func is its own block, checked when
         the call returns: for a generator, when it is exhausted."""
+        if isinstance(func, (classmethod, staticmethod)):
+            return cast("_F", type(func)(self(func.__func__)))
         if sys.version_info >= (3, 15):
             return super().__call__(func)
         return _decorate(self, func)
