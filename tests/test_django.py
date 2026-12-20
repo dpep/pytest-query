@@ -190,8 +190,8 @@ def test_n_plus_one_in_a_request(client, users):
 def test_each_request_is_its_own_run(client, users):
     # the same view twice makes the same query from the same stack, once per request
     with assert_no_n_plus_one(), assert_queries("users", exactly=2):
-        client.get(f"/users/{users[0].pk}")
-        client.get(f"/users/{users[0].pk}")
+        for _ in range(2):
+            client.get(f"/users/{users[0].pk}")
 
 
 def test_n_plus_one_narrowing(users):
