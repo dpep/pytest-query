@@ -203,6 +203,11 @@ def test_n_plus_one_narrowing(users):
         for u in User.objects.all():
             list(u.posts.all())
 
+    excluded = r"expected block not to cause N\+1 queries on 'posts' \(ignoring those on 'users'\), but found 1:"
+    with fails(excluded), assert_no_n_plus_one(on="posts", exclude="users"):
+        for u in User.objects.all():
+            list(u.posts.all())
+
 
 def test_no_repeats_explained(users):
     with fails(r"but no query repeated"), assert_n_plus_one():

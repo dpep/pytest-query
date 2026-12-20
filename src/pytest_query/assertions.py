@@ -594,10 +594,10 @@ class _NPlusOneAssertion(_Assertion):
         desc = "cause N+1 queries"
         if self.on:
             desc += f" on {F.sentence((repr(k) for k in self.on), 'or')}"
-        if self.exclude:
-            desc += f" except on {F.sentence((repr(k) for k in self.exclude), 'or')}"
         if self.pattern is not None:
             desc += f" matching {self.pattern!r}"
+        if self.exclude:
+            desc += f" (ignoring those on {F.sentence((repr(k) for k in self.exclude), 'or')})"
         return desc
 
     @staticmethod
