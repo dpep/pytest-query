@@ -36,6 +36,7 @@ def install() -> bool:
     signals.request_started.connect(_begin_run, dispatch_uid="pytest_query.request_started")
     signals.request_finished.connect(_end_run, dispatch_uid="pytest_query.request_finished")
     _hook_celery()
+    _hook_sync_to_async()
     return True
 
 
@@ -66,6 +67,25 @@ def _hook_celery():
         return
     signals.task_prerun.connect(_begin_run, weak=False, dispatch_uid="pytest_query.task_prerun")
     signals.task_postrun.connect(_end_run, weak=False, dispatch_uid="pytest_query.task_postrun")
+
+
+def _hook_sync_to_async():
+    """The async ORM and async views run sync code in a worker thread, whose
+    stack starts bare; continue it from the code that awaited."""
+    try:
+        from asgiref.sync import SyncToAsync
+    except ImportError:
+        return
+    original = SyncToAsync.__call__
+
+    async def __call__(self, *args, **kwargs):
+        if not capture._active:
+            return await original(self, *args, **kwargs)
+        with capture.handing_off():
+            return await original(self, *args, **kwargs)
+
+    __call__.__wrapped__ = original
+    SyncToAsync.__call__ = __call__
 
 
 def table(target) -> Table | None:

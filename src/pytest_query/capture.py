@@ -226,14 +226,36 @@ def _display(path: str) -> str:
     return path.removeprefix(root)
 
 
+# the frames that handed this context's work to another thread, walked at the
+# hand-off: by the time the thread queries, the coroutine awaiting it is
+# suspended, and a suspended frame has no f_back
+_handed_from: ContextVar[tuple[tuple[str, int, str], ...]] = ContextVar("pytest_query_handed_from", default=())
+
+
+@contextmanager
+def handing_off() -> Iterator[None]:
+    """Around handing work to a thread that runs in a copy of this context,
+    as asgiref's sync_to_async does: queries there continue their call stack
+    from here."""
+    token = _handed_from.set(_frames(sys._getframe()) + _handed_from.get())
+    try:
+        yield
+    finally:
+        _handed_from.reset(token)
+
+
+def _frames(frame) -> tuple[tuple[str, int, str], ...]:
+    out = []
+    while frame is not None:
+        code = frame.f_code
+        out.append((code.co_filename, frame.f_lineno, code.co_name))
+        frame = frame.f_back
+    return tuple(out)
+
+
 def _call_site(outer_frame=None) -> tuple:
     """Your code's frames, innermost first, as "path:line in function"."""
-    frames = []
-    for frame in (sys._getframe(2), outer_frame):
-        while frame is not None:
-            code = frame.f_code
-            frames.append((code.co_filename, frame.f_lineno, code.co_name))
-            frame = frame.f_back
+    frames = [*_frames(sys._getframe(2)), *_frames(outer_frame), *_handed_from.get()]
 
     # cut whatever launched the run: the test runner and everything outward
     for i in range(len(frames) - 1, -1, -1):

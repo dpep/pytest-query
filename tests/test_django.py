@@ -395,3 +395,20 @@ def test_async_client_and_async_orm_queries_run_on_another_thread(async_client):
         asyncio.run(User.objects.afirst())
     assert len(queries) == 2
     assert all(q.thread != threading.get_ident() for q in queries)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_async_queries_keep_the_call_site_that_awaited_them(async_client):
+    user = User.objects.create(name="ada")
+
+    async def load():
+        with assert_no_n_plus_one(), capture_queries() as queries:
+            await User.objects.aget(name="ada")
+            await User.objects.aget(name="ada")  # another line: not an N+1
+            await async_client.get(f"/users/{user.pk}")
+        return queries
+
+    orm, _, view = asyncio.run(load())
+    assert re.fullmatch(r"tests/test_django\.py:\d+ in load", orm.source)
+    assert view.backtrace[0].startswith("tests/django_app/urls.py:")
+    assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.backtrace)
