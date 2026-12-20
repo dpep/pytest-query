@@ -78,3 +78,10 @@ def test_bytes_sql_is_decoded():
 )
 def test_listing_squishes_whitespace_outside_literals(sql, shown):
     assert formatter.line(Query(sql)).startswith(shown + "  (")
+
+
+def test_listing_shows_psycopg_numbers_as_numbers():
+    Int4 = type("Int4", (int,), {"__module__": "psycopg.types.numeric", "__repr__": lambda s: f"Int4({int(s)})"})
+    Float8 = type("Float8", (float,), {"__module__": "psycopg.types.numeric"})
+    query = Query("SELECT * FROM t WHERE a = %s AND b = %s", params=(Int4(10), Float8(1.5)))
+    assert "  [10, 1.5]  " in formatter.line(query)

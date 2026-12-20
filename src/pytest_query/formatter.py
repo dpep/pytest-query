@@ -62,9 +62,21 @@ def _params(query) -> str:
         return ""
     if query.many:
         return f"[{pluralize(len(params), 'row')}]"
-    if isinstance(params, tuple):
-        params = list(params)
+    if isinstance(params, dict):
+        return repr({k: _plain(v) for k, v in params.items()})
+    if isinstance(params, (list, tuple)):
+        return repr([_plain(v) for v in params])
     return repr(params)
+
+
+def _plain(param):
+    """A psycopg number wrapper (Int4(10)) as the number it wraps."""
+    if type(param).__module__.startswith("psycopg."):
+        if isinstance(param, int) and not isinstance(param, bool):
+            return int(param)
+        if isinstance(param, float):
+            return float(param)
+    return param
 
 
 # Spans shown as written: string literals (a backslash escapes, as mysql
