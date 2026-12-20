@@ -256,10 +256,8 @@ def _install():
     with _install_lock:
         if _installed:
             return
-        from .backends import django as django_backend
-        from .backends import sqlalchemy as sqlalchemy_backend
+        from . import backends
 
-        hooked = [backend.install() for backend in (django_backend, sqlalchemy_backend)]
-        if not any(hooked):
+        if not backends.install():
             raise RuntimeError("pytest-query needs Django or SQLAlchemy installed to capture queries")
         _installed = True

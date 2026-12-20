@@ -24,9 +24,9 @@ def listing(queries, marked=()) -> str:
 
 def several_databases(queries) -> bool:
     """Databases are named only in a project with more than one."""
-    from .backends.django import several_databases as django_several
+    from .backends import several_databases as configured_several
 
-    configured = django_several()
+    configured = configured_several()
     if configured is not None:
         return configured
     return len({q.database for q in queries if q.database is not None}) > 1

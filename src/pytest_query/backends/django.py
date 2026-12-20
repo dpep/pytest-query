@@ -5,6 +5,7 @@ installed) for N+1 detection."""
 from __future__ import annotations
 
 from .. import capture
+from ..query import Table
 
 
 def install() -> bool:
@@ -63,3 +64,33 @@ def _hook_celery():
         return
     signals.task_prerun.connect(_begin_run, weak=False, dispatch_uid="pytest_query.task_prerun")
     signals.task_postrun.connect(_end_run, weak=False, dispatch_uid="pytest_query.task_postrun")
+
+
+def table(target) -> Table | None:
+    """A Django model's table, on the databases the router sends it to."""
+    try:
+        from django.db import models, router
+    except ImportError:
+        return None
+    if not (isinstance(target, type) and issubclass(target, models.Model)):
+        return None
+
+    meta = target._meta
+    name = target.__name__
+    if meta.abstract:
+        raise ValueError(f"{name} is abstract and has no table; target a concrete model, or a table name")
+    if meta.proxy:
+        # a proxy model's queries are its concrete model's
+        concrete = meta.concrete_model
+        raise ValueError(
+            f"{name} is a proxy for {concrete.__name__} and shares its {meta.db_table!r} table, so its queries "
+            f"can't be told apart; target {concrete.__name__} or {meta.db_table!r} instead"
+        )
+
+    databases = set()
+    for route in (router.db_for_read, router.db_for_write):
+        try:
+            databases.add(route(target))
+        except Exception:  # noqa: BLE001, S110 - a user's router may need hints we can't give; any database then
+            pass
+    return Table(meta.db_table, frozenset(databases) or None)

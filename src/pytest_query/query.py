@@ -119,7 +119,10 @@ def table(target) -> Table:
         if target:
             return Table(target)
     else:
-        resolved = _django_model(target) or _sqlalchemy_target(target)
+        # deferred: the backends import capture, which imports this module
+        from .backends import model_table
+
+        resolved = model_table(target)
         if resolved:
             return resolved
     raise TypeError(f"expected a table name or model, got {target!r}")
@@ -127,57 +130,3 @@ def table(target) -> Table:
 
 def is_pattern(target) -> bool:
     return isinstance(target, re.Pattern)
-
-
-def _django_model(target):
-    try:
-        from django.db import models, router
-    except ImportError:
-        return None
-    if not (isinstance(target, type) and issubclass(target, models.Model)):
-        return None
-
-    meta = target._meta
-    name = target.__name__
-    if meta.abstract:
-        raise ValueError(f"{name} is abstract and has no table; target a concrete model, or a table name")
-    if meta.proxy:
-        # a proxy model's queries are its concrete model's
-        concrete = meta.concrete_model
-        raise ValueError(
-            f"{name} is a proxy for {concrete.__name__} and shares its {meta.db_table!r} table, so its queries "
-            f"can't be told apart; target {concrete.__name__} or {meta.db_table!r} instead"
-        )
-
-    databases = set()
-    for route in (router.db_for_read, router.db_for_write):
-        try:
-            databases.add(route(target))
-        except Exception:  # noqa: BLE001, S110 - a user's router may need hints we can't give; any database then
-            pass
-    return Table(meta.db_table, frozenset(databases) or None)
-
-
-def _sqlalchemy_target(target):
-    try:
-        import sqlalchemy as sa
-    except ImportError:
-        return None
-
-    sa_table = None
-    if isinstance(target, sa.Table):
-        sa_table = target
-    elif isinstance(target, type):
-        mapper = sa.inspect(target, raiseerr=False)
-        if mapper is not None and getattr(mapper, "local_table", None) is not None:
-            if mapper.inherits is not None and mapper.local_table is mapper.inherits.local_table:
-                base = mapper.inherits.class_.__name__
-                raise ValueError(
-                    f"{target.__name__} shares the {mapper.local_table.name!r} table with {base} (single-table "
-                    f"inheritance), so its queries can't be told apart; target {mapper.local_table.name!r} instead"
-                )
-            sa_table = mapper.local_table
-    if sa_table is None:
-        return None
-    name = f"{sa_table.schema}.{sa_table.name}" if sa_table.schema else sa_table.name
-    return Table(name)

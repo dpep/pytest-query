@@ -35,6 +35,6 @@ def test_recursion_shares_a_call_stack():
 
 
 def test_listing_names_databases_when_there_are_several(monkeypatch):
-    monkeypatch.setattr("pytest_query.backends.django.several_databases", lambda: True)
+    monkeypatch.setattr("pytest_query.backends.several_databases", lambda: True)
     query = Query("SELECT * FROM audits", params=[1], database="replica")
     assert formatter.listing(Queries([query])) == "  - SELECT * FROM audits  [1]  (audits @replica)"
