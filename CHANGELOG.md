@@ -15,3 +15,6 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   guess; a compiled regex targets an unlisted table anyway
 - failures and refusals point at your line; `--full-trace` shows the library's
   frames
+- queries to ignore, as regexes: the `query_ignore` ini option for the run, the
+  `query_ignore` marker for a test, and `ignoring()` for a block
+- call sites for Django's async ORM and async views, and SQLAlchemy's asyncio
