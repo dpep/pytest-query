@@ -77,7 +77,7 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     """Called by a backend for every query, on the thread that runs it.
     outer_frame: where the caller's stack goes on when the query runs on a
     stack of its own, such as a greenlet's."""
-    if not _active:
+    if not _active or _unrecorded.get():
         return
     sql = SQL.normalize(sql)
     if _ignored(sql):
@@ -96,6 +96,19 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     with _active_lock:
         for queries in _active:
             queries._append(query)
+
+
+_unrecorded: ContextVar[bool] = ContextVar("pytest_query_unrecorded", default=False)
+
+
+@contextmanager
+def unrecorded() -> Iterator[None]:
+    """Around pytest-query's own queries: no capture records them."""
+    token = _unrecorded.set(True)
+    try:
+        yield
+    finally:
+        _unrecorded.reset(token)
 
 
 # --- ignore --------------------------------------------------------------
@@ -283,6 +296,16 @@ def _call_site(outer_frame=None) -> tuple:
 
 
 # --- backends ------------------------------------------------------------
+
+
+def install() -> bool:
+    """Hooks the ORMs now, rather than at the first capture, so the engines
+    a test sets up are seen; whether any ORM is installed."""
+    try:
+        _install()
+    except RuntimeError:
+        return False
+    return True
 
 
 def _install():

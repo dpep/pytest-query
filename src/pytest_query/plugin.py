@@ -13,6 +13,7 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     config.addinivalue_line("markers", "query_ignore(*patterns): don't count queries matching these regexes")
     capture.ignore_always(config.getini("query_ignore"))
+    capture.install()
 
 
 @pytest.fixture(autouse=True)

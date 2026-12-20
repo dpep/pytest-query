@@ -4,6 +4,7 @@ on every thread."""
 from __future__ import annotations
 
 import os
+import weakref
 
 from .. import capture
 from ..query import Table
@@ -17,7 +18,38 @@ def install() -> bool:
         return False
 
     event.listen(Engine, "before_cursor_execute", _before_cursor_execute)
+    event.listen(Engine, "engine_connect", _saw)
     return True
+
+
+_engines: weakref.WeakSet = weakref.WeakSet()  # every engine that has connected, for known_tables
+
+
+def _saw(conn):
+    _engines.add(conn.engine)
+
+
+def known_tables() -> set[str] | None:
+    """The mapped models' tables and the tables of every engine seen so far
+    and still referenced; None if one can't be read."""
+    try:
+        from sqlalchemy import inspect
+        from sqlalchemy.orm.mapper import _all_registries  # what clear_mappers() reads
+    except ImportError:
+        return set()
+    names = {table.fullname for registry in _all_registries() for table in registry.metadata.tables.values()}
+    engines = {engine.pool: engine for engine in list(_engines)}  # execution_options() copies share a pool
+    try:
+        with capture.unrecorded():
+            for engine in engines.values():
+                inspector = inspect(engine)
+                for schema in inspector.get_schema_names():
+                    prefix = "" if schema == inspector.default_schema_name else f"{schema}."
+                    names.update(prefix + name for name in inspector.get_table_names(schema))
+                    names.update(prefix + name for name in inspector.get_view_names(schema))
+    except Exception:  # noqa: BLE001 - any failure (an asyncio engine can't be read from sync code) leaves the tables unknown
+        return None
+    return names
 
 
 def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):

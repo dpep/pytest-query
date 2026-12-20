@@ -429,3 +429,21 @@ def test_async_queries_keep_the_call_site_that_awaited_them(async_client):
     assert re.fullmatch(r"tests/test_django\.py:\d+ in load", orm.source)
     assert view.backtrace[0].startswith("tests/django_app/urls.py:")
     assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.backtrace)
+
+
+def test_known_tables_are_the_models_and_the_databases_tables():
+    from pytest_query.backends import django
+
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE raw_things (id int)")
+    with capture_queries() as queries:
+        known = django.known_tables()
+    assert {"users", "posts", "django_content_type", "raw_things"} <= known
+    assert len(queries) == 0  # its introspection isn't the block's
+
+
+def test_known_tables_are_unknown_when_a_database_cant_be_read(monkeypatch):
+    from pytest_query.backends import django
+
+    monkeypatch.setattr(type(connection.introspection), "table_names", lambda *_, **__: 1 / 0)
+    assert django.known_tables() is None

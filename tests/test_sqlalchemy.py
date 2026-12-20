@@ -1,5 +1,6 @@
 import asyncio
 import re
+import weakref
 
 import pytest
 from sqlalchemy import ForeignKey, String, create_engine, select, text, update
@@ -186,3 +187,37 @@ def test_database_names_are_short_and_stable(url, name):
     from pytest_query.backends.sqlalchemy import database_name
 
     assert database_name(make_url(url)) == name
+
+
+def test_known_tables_are_the_models_and_the_engines_tables(tmp_path, monkeypatch):
+    from pytest_query.backends import sqlalchemy
+
+    monkeypatch.setattr(sqlalchemy, "_engines", weakref.WeakSet())  # none left from other tests
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        conn.execute(text(f"ATTACH DATABASE '{tmp_path}/other.db' AS other"))
+        conn.execute(text("CREATE TABLE raw_things (id int)"))
+        conn.execute(text("CREATE TABLE other.things (id int)"))
+        conn.commit()
+        with capture_queries() as queries:
+            known = sqlalchemy.known_tables()
+    assert {"authors", "books", "raw_things", "other.things"} <= known
+    assert len(queries) == 0  # its introspection isn't the block's
+
+
+def test_known_tables_are_unknown_with_an_asyncio_engine(monkeypatch):
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from pytest_query.backends import sqlalchemy
+
+    monkeypatch.setattr(sqlalchemy, "_engines", weakref.WeakSet())
+
+    async def connect():
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.connect():
+            pass
+        return engine
+
+    engine = asyncio.run(connect())
+    assert sqlalchemy.known_tables() is None
+    asyncio.run(engine.dispose())

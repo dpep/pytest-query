@@ -89,3 +89,23 @@ def test_listing_shows_psycopg_numbers_as_numbers():
     Float8 = type("Float8", (float,), {"__module__": "psycopg.types.numeric"})
     query = Query("SELECT * FROM t WHERE a = %s AND b = %s", params=(Int4(10), Float8(1.5)))
     assert "  [10, 1.5]  " in formatter.line(query)
+
+
+def test_known_tables_are_read_once_and_vouched_for_whole(monkeypatch):
+    from pytest_query import backends
+
+    monkeypatch.setattr(backends, "_known", None)  # restored after
+
+    def found(django, sqlalchemy):
+        monkeypatch.setattr(backends.django, "known_tables", lambda: django)
+        monkeypatch.setattr(backends.sqlalchemy, "known_tables", lambda: sqlalchemy)
+
+    found({"users"}, {"books"})
+    assert backends.known_tables(fresh=True) == {"users", "books"}
+    found(set(), {"posts"})
+    assert backends.known_tables() == {"users", "books"}  # cached
+    assert backends.known_tables(fresh=True) == {"posts"}
+    found(None, {"posts"})
+    assert backends.known_tables(fresh=True) is None  # a database couldn't be read
+    found(set(), set())
+    assert backends.known_tables(fresh=True) is None  # nothing known
