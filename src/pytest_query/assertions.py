@@ -13,7 +13,6 @@ import difflib
 import functools
 import inspect
 import re
-import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from types import TracebackType
@@ -174,7 +173,7 @@ def _range(value) -> tuple[int, int | None] | None:
     return (lo, hi) if hi is None or lo <= hi else None
 
 
-class _Assertion(contextlib.ContextDecorator):
+class _Assertion:
     names: list[str]  # the targets given as table names
 
     def __call__(self, func: _F) -> _F:
@@ -184,13 +183,7 @@ class _Assertion(contextlib.ContextDecorator):
         recursive calls' queries, and other threads'."""
         if isinstance(func, (classmethod, staticmethod)):
             return cast("_F", type(func)(self(func.__func__)))
-        if sys.version_info >= (3, 15):
-            return super().__call__(func)
         return _decorate(self, func)
-
-    def _recreate_cm(self) -> _Assertion:
-        # ContextDecorator's hook for a fresh context manager per call
-        return copy.copy(self)
 
     def __enter__(self) -> Queries:
         _refuse_typos(self.names)
@@ -240,13 +233,14 @@ def _guess(name, known) -> str | None:
 
 
 def _decorate(cm: _Assertion, func: _F) -> _F:
-    """ContextDecorator.__call__ from Python 3.15, which runs coroutine and
-    generator functions' bodies inside the block."""
+    """Each call of func runs inside a fresh copy of cm, a coroutine's or
+    generator's body included, as contextlib.ContextDecorator does from
+    Python 3.15."""
     wrapper = functools.wraps(func)
     if inspect.isasyncgenfunction(func):
 
         async def asyncgen_inner(*args, **kwargs):
-            with cm._recreate_cm():
+            with copy.copy(cm):
                 async with contextlib.aclosing(func(*args, **kwargs)) as gen:
                     async for value in gen:
                         yield value
@@ -255,20 +249,20 @@ def _decorate(cm: _Assertion, func: _F) -> _F:
     if inspect.iscoroutinefunction(func):
 
         async def async_inner(*args, **kwargs):
-            with cm._recreate_cm():
+            with copy.copy(cm):
                 return await func(*args, **kwargs)
 
         return cast("_F", wrapper(async_inner))
     if inspect.isgeneratorfunction(func):
 
         def gen_inner(*args, **kwargs):
-            with cm._recreate_cm(), contextlib.closing(func(*args, **kwargs)) as gen:
+            with copy.copy(cm), contextlib.closing(func(*args, **kwargs)) as gen:
                 return (yield from gen)
 
         return cast("_F", wrapper(gen_inner))
 
     def inner(*args, **kwargs):
-        with cm._recreate_cm():
+        with copy.copy(cm):
             return func(*args, **kwargs)
 
     return cast("_F", wrapper(inner))

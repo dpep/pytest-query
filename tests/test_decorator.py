@@ -99,4 +99,6 @@ def test_tracebacks_end_at_the_callers_line(pytester):
     pytester.makepyfile(TRACEBACK_TEST)
     result = pytester.runpytest("-p", "no:cacheprovider", "-p", "no:django")
     result.assert_outcomes(failed=3)
-    assert "pytest_query/" not in result.stdout.str()
+    shown = result.stdout.str()
+    assert "pytest_query/" not in shown
+    assert "contextlib" not in shown  # a decorator's wrapper is ours on every Python
