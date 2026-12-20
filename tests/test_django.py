@@ -359,6 +359,11 @@ def test_a_model_on_another_database_says_which_it_looked_at(settings, user):
     settings.DATABASE_ROUTERS = [_PaymentsElsewhere()]
     with fails(r"it queried 'payments' 0 times on other \(1 on default\)"), assert_queries(Payment):
         list(Payment.objects.using("default").all())
+    with (
+        fails(r"it made 0 matching queries on 'payments' on other \(1 on default\)"),
+        assert_queries(Payment, matching="SELECT"),
+    ):
+        list(Payment.objects.using("default").all())
     with fails(r"  payments: 0 \(expected at least 1 time; 1 on default\)"), assert_queries(Payment, User):
         list(Payment.objects.using("default").all())
         User.objects.first()

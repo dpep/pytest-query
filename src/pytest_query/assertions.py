@@ -456,8 +456,9 @@ class _QueryAssertion(_Assertion):
         if is_pattern(key):
             return f"{F.pluralize(actual, noun)} matched {key!r}"
         if self.pattern is not None:
-            return f"it made {F.pluralize(actual, noun)} {'to' if self.writes else 'on'} {key!r}"
-        observed = f"it {'wrote to' if self.writes else 'queried'} {key!r} {F.pluralize(actual, 'time')}"
+            observed = f"it made {F.pluralize(actual, noun)} {'to' if self.writes else 'on'} {key!r}"
+        else:
+            observed = f"it {'wrote to' if self.writes else 'queried'} {key!r} {F.pluralize(actual, 'time')}"
         elsewhere = self._elsewhere(key)
         if elsewhere:
             observed += f" on {', '.join(sorted(key.databases))} ({elsewhere})"
