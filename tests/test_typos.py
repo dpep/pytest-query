@@ -22,7 +22,6 @@ def known(monkeypatch):
     [
         (lambda: assert_no_queries("store_authr"), "store_author"),
         (lambda: assert_queries({"store_bok": 0}), "store_book"),
-        (lambda: assert_queries("STORE_AUTHOR", exactly=1), "store_author"),
         (lambda: assert_queries("author"), "store_author"),
         (lambda: assert_no_n_plus_one(on="store_bok"), "store_book"),
         (lambda: assert_n_plus_one(exclude=["store_book", "store_authr"]), "store_author"),
@@ -37,6 +36,7 @@ def test_a_near_miss_is_refused_with_a_guess(assertion, guess):
     "target",
     [
         "store_author",
+        "STORE_AUTHOR",  # unquoted SQL names ignore case
         "events",  # known in a schema
         "public.store_book",
         "pg_class",  # unknown, and close to nothing known

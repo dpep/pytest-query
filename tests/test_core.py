@@ -13,6 +13,12 @@ def test_same_table():
     assert not same_table("users", "user")
 
 
+def test_table_names_match_ignoring_case_as_unquoted_sql_names_do():
+    assert same_table("users", "USERS")
+    assert same_table("Public.Users", "users")
+    assert Query("SELECT * FROM USERS").touches("users")
+
+
 def test_a_model_matches_only_its_databases():
     on_default = Query('SELECT * FROM "users"', database="default")
     on_replica = Query('SELECT * FROM "users"', database="replica")

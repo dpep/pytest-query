@@ -123,7 +123,9 @@ class Query:
 
 def same_table(a: str, b: str) -> bool:
     """Equal, or one side schema-qualified and its last segment the other's
-    bare name. Two different schemas never match."""
+    bare name. Two different schemas never match. Case is ignored, as SQL
+    does for unquoted names."""
+    a, b = a.lower(), b.lower()
     if a == b:
         return True
     if ("." in a) == ("." in b):
