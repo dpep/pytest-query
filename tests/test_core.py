@@ -1,3 +1,5 @@
+import pytest
+
 from pytest_query import Queries, Query, capture_queries, formatter
 from pytest_query.capture import begin_run, end_run, record
 from pytest_query.query import Table, same_table
@@ -63,3 +65,16 @@ def test_bytes_sql_is_decoded():
         record(b"SELECT * FROM users")
     assert queries[0].sql == "SELECT * FROM users"
     assert queries[0].tables == ("users",)
+
+
+@pytest.mark.parametrize(
+    ("sql", "shown"),
+    [
+        ("SELECT a,\n       b \nFROM t", "SELECT a, b FROM t"),
+        ("SELECT 'a\n  b',  \"x  y\" FROM t", "SELECT 'a\n  b', \"x  y\" FROM t"),
+        ("SELECT $$a  b$$,  $q$ c  d $q$", "SELECT $$a  b$$, $q$ c  d $q$"),
+        ("SELECT 1 -- a  note\n  FROM t", "SELECT 1 -- a  note\n FROM t"),  # the newline ends the comment
+    ],
+)
+def test_listing_squishes_whitespace_outside_literals(sql, shown):
+    assert formatter.line(Query(sql)).startswith(shown + "  (")

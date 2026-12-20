@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 
 __all__ = ["group", "line", "listing", "pluralize", "sentence"]
@@ -44,7 +45,7 @@ def group(queries) -> str:
 
 
 def line(query, databases=False, me=None) -> str:
-    parts = [query.sql]
+    parts = [squish(query.sql)]
     params = _params(query)
     if params:
         parts.append(params)
@@ -64,6 +65,32 @@ def _params(query) -> str:
     if isinstance(params, tuple):
         params = list(params)
     return repr(params)
+
+
+# Spans shown as written: string literals (a backslash escapes, as mysql
+# reads them), quoted identifiers, postgres $tag$ strings, and a line
+# comment with the newline that ends it.
+_VERBATIM = re.compile(
+    r"""'(?:[^'\\]|''|\\.)*'?
+    | "(?:[^"]|"")*"?
+    | `(?:[^`]|``)*`?
+    | (\$(?:[^\W\d]\w*)?\$)[\s\S]*?(?:\1|\Z)
+    | --[^\n]*\n?""",
+    re.VERBOSE,
+)
+_SPACE = re.compile(r"\s+")
+
+
+def squish(sql) -> str:
+    """The SQL on one line, for display: each run of whitespace outside
+    literals and quoted names becomes one space."""
+    out = []
+    pos = 0
+    for m in _VERBATIM.finditer(sql):
+        out += [_SPACE.sub(" ", sql[pos : m.start()]), m.group()]
+        pos = m.end()
+    out.append(_SPACE.sub(" ", sql[pos:]))
+    return "".join(out).strip()
 
 
 def entry(head, frames) -> str:
