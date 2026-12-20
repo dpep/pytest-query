@@ -5,15 +5,15 @@ Assertions on the SQL a block runs, for Django and SQLAlchemy: which tables it
 touches, how often, and whether it has an N+1.
 
 ```python
-from pytest_query import assert_queries, assert_only_queries, assert_writes, assert_no_n_plus_one
+from pytest_query import assert_no_n_plus_one, assert_only_queries, assert_queries, assert_writes
 
 with assert_queries(User, exactly=1):
     User.objects.first()
 
-with assert_only_queries("users", "orders", "payments"):
+with assert_only_queries(User, Order, Payment):
     checkout(user)
 
-with assert_writes({"orders": 2, "payments": 1}):
+with assert_writes({Order: 2, Payment: 1}):
     checkout(user)
 
 with assert_no_n_plus_one():
@@ -23,7 +23,8 @@ with assert_no_n_plus_one():
 Each assertion records its block's queries, reads the tables from the SQL, and
 on failure lists every query with its params, tables and call site. There's
 nothing to set up. It works under pytest and `unittest`, with any database
-Django or SQLAlchemy supports.
+Django or SQLAlchemy supports. Coming from another library? Here's
+[how it compares](docs/comparison.md).
 
 A Python port of [rspec-query](https://github.com/dpep/rspec-query). The SQL
 reader is the same algorithm, checked against the gem's own output on more than
@@ -36,23 +37,40 @@ reader is the same algorithm, checked against the gem's own output on more than
 pip install pytest-query
 ```
 
-Every assertion is a context manager, and a decorator:
+It's a pytest plugin, so there's nothing to import in `conftest.py`. The
+`django` and `sqlalchemy` extras also install the ORM, at a version it supports:
+`pip install "pytest-query[django]"`.
+
+Every assertion is a context manager and a decorator. Put the code under test
+in the block and the setup outside it:
 
 ```python
 import pytest
 from pytest_query import assert_no_n_plus_one, assert_queries
 
+from shop.models import Post, User
 
-@pytest.mark.django_db
-def test_users_page(client, users):  # seed two or more, so an N+1 has something to repeat
+
+@pytest.fixture
+def users(db):
+    # two or more, so an N+1 has something to repeat
+    for name in ["ada", "grace"]:
+        User.objects.create(name=name).posts.create(title="hello")
+
+
+def test_users_page(client, users):
     with assert_no_n_plus_one(), assert_queries(exactly=2):
         client.get("/users")
 
 
-@assert_queries("posts", exactly=1)
+@assert_queries(Post, exactly=1)
 def test_loading_posts(db, user):
     list(user.posts.all())
 ```
+
+A target is a model or a table name. Django names a model's table
+`app_model`, so `Order` in an app called `shop` is `shop_order`. Targeting the
+model saves remembering that.
 
 
 ## Good to know
@@ -60,10 +78,14 @@ def test_loading_posts(db, user):
 - **Everything inside the `with` counts**, including your own lookups and lazy
   fixtures. Do setup before the block.
 - **So does whatever the block sets off**: signals, `on_commit` callbacks that
-  run inside it, and queries from other threads, such as a live server's.
+  run inside it, and queries from other threads, such as a live server's. Tests
+  running at the same time in one process see each other's queries.
 - **Transactions don't count**: BEGIN, COMMIT, ROLLBACK and savepoints are
   ignored, so `atomic()` and `TestCase` can't break a count.
-- **An N+1 needs at least two rows.** With one, nothing repeats, and
+- **Schema changes do.** Create tables and run `PRAGMA`s before the block;
+  `assert_only_queries` fails on them.
+- **An N+1 needs at least two rows in the loop.** One user with ten posts runs
+  `user.posts.all()` once; two users run it twice. With one row,
   `assert_no_n_plus_one` passes whatever the code does.
 - **If the block raises, nothing is asserted**, and the exception propagates.
 
@@ -72,87 +94,58 @@ def test_loading_posts(db, user):
 
 ```python
 with assert_queries():
-    ...  # at least one query
+    User.objects.count()  # at least one query
 with assert_no_queries():
-    ...  # no queries at all
+    user.name  # no queries at all
 ```
 
-Give it targets to say what was queried. A target is a table name, a model, or
-a compiled regex searched in the SQL:
+Give it targets to say what was queried: a model, a table name, or a compiled
+regex searched in the SQL. Count with `exactly`, `at_least`, `at_most` or
+`between`, or put per-target counts in a dict:
 
 ```python
-with assert_queries("users"):
-    ...  # a table name
-with assert_queries(Order):
-    ...  # a model's table
+with assert_queries(Order, "shop_payment"):
+    checkout(user)
 with assert_queries(re.compile(r"COUNT\(")):
-    ...  # any query whose SQL matches
-with assert_no_queries("payments", Refund):
-    ...  # touches none of them
-```
-
-Count with one of `exactly`, `at_least`, `at_most` or `between`, which counts
-every query with no target, or put per-target counts in a dict. A count is an
-int, or a `(min, max)` tuple with `None` for no limit:
-
-```python
+    User.objects.count()
 with assert_queries(exactly=4):
-    ...  # every query, like assertNumQueries
-with assert_queries(Order, exactly=2):
-    ...
-with assert_queries(between=(1, 3)):
-    ...
-with assert_queries({"users": 1, Order: 2}):
-    ...
-with assert_queries({"orders": (1, 3), re.compile(r"COUNT\("): 1}):
-    ...
+    checkout(user)  # every query, like assertNumQueries
+with assert_queries({User: 1, Order: (1, None)}):
+    checkout(user)
 ```
 
-A query counts once for each table it names, so a join counts for both tables.
+The [assertions guide](docs/assertions.md) covers counts, narrowing with
+`matching=`, databases, and what counts.
 
-`matching=` narrows to queries whose SQL matches before targets and counts
-apply: a compiled regex is searched, a str matched as a substring.
+
+## At least, or only
+
+Each assertion checks its targets and lets the rest through, except
+`assert_only_queries`:
+
+| assertion | passes when | other queries |
+|---|---|---|
+| `assert_queries` | each target is queried at least once, or its count | allowed |
+| `assert_only_queries` | the same | fail, reads included |
+| `assert_writes` | each target is written at least once, or its count | ignored: reads, and writes to other tables |
+| `assert_no_queries` | no query touches a target | allowed |
+| `assert_no_writes` | no query writes a target | allowed |
 
 ```python
-with assert_queries("orders", matching="UPDATE", exactly=1):
-    ...
+with assert_queries(User):
+    checkout(user)  # passes, though checkout writes orders and payments
+with assert_only_queries(User, Order, Payment):
+    checkout(user)
+with assert_only_queries(User, {Order: 2, Payment: 1}):
+    checkout(user)
+with assert_no_writes(User):
+    checkout(user)
 ```
 
-
-## assert_only_queries
-
-`assert_queries` means "at least these": the block can touch other tables too.
-`assert_only_queries` means "only these": it also fails if any query touches a
-table you didn't list.
-
-```python
-with assert_queries("users"):
-    ...  # passes, though checkout writes orders and payments
-with assert_only_queries("users", "orders", "payments"):
-    ...
-with assert_only_queries({"users": 1, "orders": 2, "payments": 1}):
-    ...
-```
-
-To allow a table without requiring it, give it `(0, None)`. A query with no
-tables (`SELECT 1`) is allowed; DDL and `PRAGMA` aren't.
-
-
-## assert_writes
-
-Like `assert_queries`, counting only inserts, updates and deletes. A table
-target counts only statements that write it, so
-`DELETE FROM posts WHERE user_id IN (SELECT id FROM users)` writes `posts`, not
-`users`.
-
-```python
-with assert_no_writes():
-    ...
-with assert_writes({"orders": 2, "payments": 1}):
-    ...
-with assert_no_writes("users"):
-    ...
-```
+"Reads included" means any read: after `session.commit()`, SQLAlchemy's
+`expire_on_commit` reloads an object you touch with a SELECT, and
+`assert_only_queries` counts it. To allow a table without requiring it, give it
+`(0, None)`.
 
 
 ## assert_no_n_plus_one
@@ -161,28 +154,21 @@ with assert_no_writes("users"):
 with assert_no_n_plus_one():
     for user in User.objects.prefetch_related("posts"):
         list(user.posts.all())
+```
 
-with assert_n_plus_one(on=Post):  # pin a known N+1, so its fix gets noticed
+An N+1 is the same read, repeated from the same call stack. `assert_n_plus_one`
+says a block has one, so you hear when someone fixes it:
+
+```python
+with assert_n_plus_one(on=Post):
     for user in User.objects.all():
         list(user.posts.all())
 ```
 
-An N+1 is the same read, repeated from the same call stack: two or more
-SELECTs with the same SQL once values become `?`, run from the same lines of
-your code, on the same database. The same lookup on two different lines isn't
-one, and neither are writes.
-
-Each Django request (and each Celery task, if Celery is installed) is its own
-unit, so a page loaded twice isn't an N+1.
-
-`on=` narrows to N+1s that touch the given tables, models or patterns, and
-`exclude=` leaves those out, so you can allow a known N+1 and guard the rest.
-`matching=` narrows by SQL.
-
-```python
-with assert_no_n_plus_one(exclude="comments"):
-    ...  # a known N+1; guard the rest
-```
+Targets go in `on=`, and `exclude=` leaves some out, so you can allow a known
+N+1 and guard the rest. A pagination loop of three pages or more repeats its
+`OFFSET` query, so it's flagged too; leave it out with `exclude=` or a pattern.
+The [N+1 guide](docs/n-plus-one.md) has the exact rule and the edge cases.
 
 
 ## capture_queries
@@ -194,22 +180,69 @@ queries. Every assertion also returns them from `with ... as`:
 with capture_queries() as queries:
     checkout(user)
 
-assert queries.tables == ["users", "orders", "payments"]
+assert queries.tables == ["shop_user", "shop_order", "shop_payment"]
 assert len(queries.writes.touching(Order)) == 2
-assert queries[0].source == "app/services/checkout.py:3 in checkout"
 ```
 
-`Queries` is a sequence of `Query`, with `tables`, `reads`, `writes`,
-`touching(target)`, `matching(pattern)` and `n_plus_ones()`. Each `Query` has
-`sql`, `params`, `database`, `operation`, `tables`, `write_tables`,
-`fingerprint`, `backtrace` and `source`.
-
-A query's `fingerprint` is its normalized SQL, so a block's queries pipe
-straight into a snapshot tool such as syrupy:
+A query's `fingerprint` is its SQL with values replaced by `?`, so it holds
+still between runs. That makes it a good fit for a snapshot, with
+[syrupy](https://github.com/syrupy-project/syrupy)'s `snapshot` fixture:
 
 ```python
-assert [q.fingerprint for q in queries] == snapshot
+def test_checkout_sql(user, snapshot):
+    with capture_queries() as queries:
+        checkout(user)
+
+    assert [q.fingerprint for q in queries] == snapshot
 ```
+
+Run `pytest --snapshot-update` to write the snapshot, and again whenever the SQL
+changes on purpose. The [capture_queries reference](docs/capture-queries.md)
+lists what the collection and each query offer.
+
+
+## SQLAlchemy
+
+Queries are recorded at the engine, so a `Session`, an `AsyncSession` and a raw
+`Connection` all count, with nothing to set up. A target is a model,
+`Model.__table__`, or its `__tablename__`:
+
+```python
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+
+def test_users_and_posts(session):
+    with assert_no_n_plus_one(), assert_queries(exactly=2):
+        for user in session.scalars(select(User).options(selectinload(User.posts))):
+            list(user.posts)
+
+
+async def test_users_async(async_session):
+    with assert_queries(User, exactly=1):
+        (await async_session.scalars(select(User))).all()
+```
+
+An async query's call site is the line that awaited it.
+
+FastAPI's `TestClient` runs the app in another thread. With in-memory sqlite,
+give the engine `StaticPool` and `check_same_thread=False`, so both threads
+share one database:
+
+```python
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
+
+engine = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+```
+
+The app's queries count, marked `(other thread)`. Each Django request is kept
+apart when finding N+1s, but a FastAPI one isn't, so put one request in each
+`assert_no_n_plus_one` block.
 
 
 ## Failure messages
@@ -218,76 +251,76 @@ Every failure lists all the queries the block made, marking the ones behind
 the failure with `*`. With several targets or `assert_only_queries`, a
 per-target summary comes first.
 
-```
-expected block to only query 'users' exactly 1 time and 'orders' exactly 1 time
-  users: 1 (ok)
-  orders: 2 (expected exactly 1 time)
-  payments: 1 (not listed)
-  - SELECT "users"."id", "users"."name" FROM "users" WHERE "users"."id" = %s LIMIT 21  [1]  (users)
-      from app/services/checkout.py:3 in checkout
-  * INSERT INTO "orders" ("user_id", "total") VALUES (%s, %s) RETURNING "orders"."id"  [1, 10]  (orders)
-      from app/services/checkout.py:4 in checkout
-  * INSERT INTO "payments" ("order_id", "amount") VALUES (%s, %s) RETURNING "payments"."id"  [1, 10]  (payments)
-      from app/services/checkout.py:5 in checkout
-  * UPDATE "orders" SET "status" = %s WHERE "orders"."id" = %s  ['paid', 1]  (orders)
-      from app/services/checkout.py:6 in checkout
+```python
+with assert_only_queries({User: 1, Order: 1}):
+    checkout(user)
 ```
 
-The call site is the nearest line of your code, outside installed packages and
-the standard library, relative to the project root. In a project with more
-than one database, the tables end with the query's database, as in
-`(audits @replica)`: a Django database alias, or for SQLAlchemy the engine's
-database (its driver, in memory), with `#2` and on for later engines of the
-same name. A query from another thread ends with `(other thread)`. That includes
-queries through Django's `async_client` and the async ORM: Django runs sync code
-from async code in a worker thread (`sync_to_async`). They count all the same.
+```
+expected block to only query 'shop_user' exactly 1 time and 'shop_order' exactly 1 time
+  shop_user: 1 (ok)
+  shop_order: 2 (expected exactly 1 time)
+  shop_payment: 1 (not listed)
+  - SELECT "shop_user"."id", "shop_user"."name" FROM "shop_user" WHERE "shop_user"."id" = %s LIMIT 21  [1]  (shop_user)
+      from shop/checkout.py:5 in checkout
+  * INSERT INTO "shop_order" ("user_id", "total", "status") VALUES (%s, %s, %s) RETURNING "shop_order"."id"  [1, 10, 'new']  (shop_order)
+      from shop/checkout.py:6 in checkout
+  * INSERT INTO "shop_payment" ("order_id", "amount") VALUES (%s, %s) RETURNING "shop_payment"."id"  [1, 10]  (shop_payment)
+      from shop/checkout.py:7 in checkout
+  * UPDATE "shop_order" SET "status" = %s WHERE "shop_order"."id" = %s  ['paid', 1]  (shop_order)
+      from shop/checkout.py:8 in checkout
+```
+
+Each entry shows the SQL on one line, its params (psycopg's number wrappers as
+plain numbers), the tables it touched, and the nearest line of your code that
+ran it, relative to the project root. The
+traceback stops at your line; `--full-trace` shows the library's frames too. In
+a project with more than one database, the tables end with the query's
+database, as in `(audits @replica)`. A query from another thread ends with
+`(other thread)`.
 
 
 ## Ignored queries
 
-`pytest_query.ignore` lists queries that don't count. It starts as
-`["transaction"]`; add a compiled regex to ignore app noise, or remove
-`"transaction"` to count those. Patterns here see SQL comments, so they can
-match a query-log tag.
+Transactions never count. To ignore app noise as well, give patterns: regexes,
+searched in the SQL, comments included, so they can match a query-log tag.
 
-```python
-# conftest.py: for the whole run
-import re
-import pytest_query
+For the whole run, list them in the `query_ignore` ini option, one per line:
 
-pytest_query.ignore.append(re.compile(r"pg_try_advisory_lock"))
+```ini
+# pytest.ini
+[pytest]
+query_ignore =
+    pg_try_advisory_lock
+    FROM "waffle_flag"
 ```
 
-Under pytest, a change made inside a test lasts for that test.
-`pytest_query.ignoring(...)` does the same for one block.
+For one test, use the marker, and for one block, `ignoring()`. Each takes str
+or compiled patterns:
+
+```python
+@pytest.mark.query_ignore(r"waffle_flag")
+def test_dashboard(client, users):
+    with assert_only_queries(User):
+        client.get("/dashboard")
 
 
-## Models
-
-A Django model matches its `db_table` on the databases the router sends it to.
-A SQLAlchemy model or `Table` matches its table name on every engine, like a
-bare table name: SQLAlchemy doesn't tie a model to an engine. An abstract model raises,
-and so do a proxy model and a single-table-inheritance subclass: they share
-their parent's table, so their queries can't be told apart. The error names the
-target to use instead.
+def test_dashboard_block(client, users):
+    with ignoring(re.compile(r"\bwaffle_flag\b")), assert_only_queries(User):
+        client.get("/dashboard")
+```
 
 
-## Compared with other libraries
+## Documentation
 
-- **`assertNumQueries`, pytest-django's `django_assert_num_queries` and
-  `django_assert_max_num_queries`** count every query on one database.
-  `assert_queries(exactly=n)` and `assert_queries(at_most=n)` do the same across
-  every database, and the failure says which line made each query.
-- **django-assert-model-queries** counts queries per model. Here a target can
-  be a table, a model or a pattern, and `assert_only_queries` and
-  `assert_writes` cover the cases a count can't.
-- **django-zeal and nplusone** detect N+1s by hooking the ORM's lazy loading,
-  usually turned on for the whole test run. `assert_no_n_plus_one` reads the
-  SQL instead, so it also catches N+1s from raw SQL and repeated `get()`, and it
-  goes on the block you care about. zeal also catches `.only()` and `.defer()`
-  N+1s and nplusone flags unused eager loads, which this doesn't.
+- [assert_queries, assert_only_queries and assert_writes](docs/assertions.md): targets, counts, what counts, typos, databases, decorators
+- [assert_no_n_plus_one](docs/n-plus-one.md): what counts as an N+1, narrowing, and requests, tasks and pagination
+- [capture_queries](docs/capture-queries.md): the query collection, for custom assertions and snapshots
+- [Compared with other libraries](docs/comparison.md)
+- [CHANGELOG](CHANGELOG.md)
 
 
+----
 ## Contributing
 
 Yes please  :)
@@ -302,14 +335,13 @@ script/check.sh
 
 `tests/test_sql.py` checks the SQL reader against `tests/data/ruby_sql_corpus.json`,
 rspec-query's own output, stamped with the gem's version and commit. After
-changing the tokenizer in both projects, regenerate it (needs Ruby 3.3 or
-newer):
+changing the tokenizer in both projects, regenerate it. It needs Ruby 3.3 or
+newer:
 
 ```sh
-ruby tests/tools/dump_ruby_corpus.rb /path/to/rspec-query > tests/data/ruby_sql_corpus.json
+rbenv exec ruby tests/tools/dump_ruby_corpus.rb /path/to/rspec-query > tests/data/ruby_sql_corpus.json
 ```
 
 
-----
 [![Coverage Status](https://coveralls.io/repos/github/dpep/pytest-query/badge.svg?branch=main)](https://coveralls.io/github/dpep/pytest-query?branch=main)
 [![installs](https://img.shields.io/pypi/dm/pytest-query?label=installs)](https://pypi.org/project/pytest-query)

@@ -1,0 +1,256 @@
+# assert_queries, assert_only_queries and assert_writes
+
+[README](../README.md) · [assertions](assertions.md) · [assert_no_n_plus_one](n-plus-one.md) · [capture_queries](capture-queries.md) · [comparison](comparison.md)
+
+`assert_queries`, `assert_only_queries` and `assert_writes` share one grammar
+for targets and counts. Learn it on `assert_queries`; the other sections cover
+only what differs.
+
+## assert_queries
+
+```python
+with assert_queries():
+    User.objects.count()  # at least one query
+with assert_no_queries():
+    user.name  # no queries at all
+```
+
+Give it targets to say what was queried. A target is a model, a table name, or
+a compiled regex searched in the SQL:
+
+```python
+with assert_queries(Order):
+    checkout(user)  # the model's table
+with assert_queries("shop_order"):
+    checkout(user)  # a table name
+with assert_queries(re.compile(r"COUNT\(")):
+    User.objects.count()  # any query whose SQL matches
+```
+
+Django names a model's table `app_model`, so `Order` in an app called `shop` is
+`shop_order`. For SQLAlchemy, `Model.__table__` works as a target too.
+
+With several targets, `assert_queries` needs each of them and
+`assert_no_queries` needs none of them:
+
+```python
+with assert_queries(User, Order):
+    checkout(user)
+with assert_no_queries(Post, Refund):
+    checkout(user)
+```
+
+A query touches every table it names, so a join counts for both tables. A bare
+name matches any schema's table: `"shop_user"` matches `public.shop_user`, and
+the reverse. Two different schemas never match.
+
+A model target needs its own table. An abstract model raises, and so do a
+Django proxy model and a SQLAlchemy single-table-inheritance subclass: they
+share their parent's table, so their queries can't be told apart. The error
+names the target to use instead.
+
+
+## Counts
+
+Count with one of `exactly`, `at_least`, `at_most` or `between`:
+
+```python
+with assert_queries(exactly=4):
+    checkout(user)  # every query, like assertNumQueries
+with assert_queries(Order, exactly=2):
+    checkout(user)
+with assert_queries(at_most=5):
+    checkout(user)
+with assert_queries(between=(1, 3)):
+    User.objects.count()
+with assert_queries(Order, between=(2, None)):
+    checkout(user)  # None: no limit
+```
+
+A count takes one target, or none to count every query. For several targets,
+put per-target counts in a dict, or any other `Mapping`. A count is an int, or a
+`(min, max)` tuple with `None` for no limit on that side:
+
+```python
+with assert_queries({User: 1, Order: 2}):
+    checkout(user)
+with assert_queries({"shop_order": (1, 3), re.compile(r"COUNT\("): 1}):
+    checkout(user)
+    Order.objects.count()
+with assert_queries(User, {Payment: 1}):
+    checkout(user)  # a bare target means "at least once"
+```
+
+Counts are per table, not per statement. A join counts once for each table it
+touches, so per-table counts can add up to more than the queries made. Pin the
+total with a count that has no target:
+
+```python
+with assert_queries({Post: 1, User: 1}):
+    list(Post.objects.select_related("user"))
+with assert_queries(exactly=1):
+    list(Post.objects.select_related("user"))
+```
+
+
+### What counts
+
+Every query made while the block is open counts, except transactions and the
+patterns in [Ignored queries](../README.md#ignored-queries). That includes:
+
+- setup that runs inside the block, such as your own lookups or a lazy fixture.
+  A count higher than you expect usually means this.
+- signals, and `on_commit` callbacks that run inside the block.
+- recursive calls. A decorated function's block counts the queries of every
+  call it makes to itself.
+- queries from other threads, such as a live server's or FastAPI's
+  `TestClient`. The listing marks them `(other thread)`. Tests running at the
+  same time in one process, such as under a thread-based parallel runner, see
+  each other's queries.
+- Django's async ORM and `async_client`, which run queries in a worker thread.
+  They're marked `(other thread)` too, with the call site of the line that
+  awaited them.
+- schema changes. Create tables and run `PRAGMA`s before the block.
+
+
+## assert_only_queries
+
+`assert_queries` means "at least these": the block can touch other tables too.
+`assert_only_queries` means "only these": it also fails if any query touches a
+table you didn't list.
+
+```python
+with assert_queries(User):
+    checkout(user)  # passes, though checkout writes orders and payments
+with assert_only_queries(User, Order, Payment):
+    checkout(user)
+with assert_only_queries({User: 1, Order: 2, Payment: 1}):
+    checkout(user)
+```
+
+It takes the same targets and counts as `assert_queries`, and you can mix bare
+targets with a dict. To allow a table without requiring it, give it
+`(0, None)`. A compiled regex allows the queries it matches, whatever they
+touch.
+
+```python
+with assert_only_queries(User, Order, {Payment: (0, None)}):
+    checkout(user)
+```
+
+Every query counts, reads included, and that covers reads you didn't write
+yourself. After `session.commit()`, SQLAlchemy's `expire_on_commit` reloads an
+object you touch with a SELECT:
+
+```python
+user = User(name="ada")
+with assert_only_queries({"users": 2}):  # the INSERT, and the reload
+    session.add(user)
+    session.commit()
+    user.name
+```
+
+A SELECT with no tables (`SELECT 1`) is always allowed. DDL, `PRAGMA` and any
+other statement that names no table count as unlisted.
+
+`assert_only_queries` doesn't take `matching=`; list a compiled regex as a
+target to allow those queries instead.
+
+
+## assert_writes
+
+Like `assert_queries`, counting only inserts, updates and deletes. Reads in the
+block are ignored, and so are writes to tables you didn't list.
+
+```python
+with assert_no_writes():
+    User.objects.count()
+with assert_writes({Order: 2, Payment: 1}):
+    checkout(user)
+with assert_no_writes(User):
+    checkout(user)
+```
+
+A target counts only the statements that write to that table. A table that's
+only read in a subquery or join doesn't count:
+
+```python
+with assert_writes(Post), assert_no_writes(User):
+    Post.objects.filter(user__in=User.objects.filter(name="ada")).update(title="hi")
+```
+
+There's no `only_` form. To check a block writes only to certain tables,
+whatever it reads, use [`capture_queries`](capture-queries.md):
+
+```python
+with capture_queries() as queries:
+    checkout(user)
+
+assert queries.writes.tables == ["shop_order", "shop_payment"]
+```
+
+
+## Narrowing with matching
+
+`matching=` keeps only the queries whose SQL matches, then applies the targets
+and counts to what's left. A compiled regex is searched; a str is matched as a
+substring:
+
+```python
+with assert_queries(Order, matching="UPDATE", exactly=1):
+    checkout(user)
+with assert_writes(Order, matching=re.compile(r"^INSERT"), exactly=1):
+    checkout(user)
+```
+
+A str is a table name as a target, and a substring of the SQL in `matching=`.
+Patterns skip SQL comments, so a query-log tag can't satisfy one.
+
+
+## Typos
+
+A table name close to a known table, but not one of them, is refused before
+the block runs:
+
+```
+ValueError: 'shop_usr' names no known table; did you mean 'shop_user'? To target it anyway, use a compiled regex: re.compile(r'\bshop_usr\b')
+```
+
+A name close to none passes, so system catalogs, temporary tables and other
+schemas still work. The known tables are your models' tables and the
+databases' own. The check is off where those can't be read: with a SQLAlchemy
+asyncio engine, and in a Django test that didn't request every database.
+
+
+## Databases
+
+A Django model matches its table on the databases the router sends it to. A
+table name, and a SQLAlchemy model, match on every database: SQLAlchemy doesn't
+tie a model to an engine.
+
+In a project with more than one database, the listing ends each query's tables
+with its database, as in `(audits @replica)`. A Django database is named by its
+alias. A SQLAlchemy one is named by its URL: the file for sqlite (`app.db`),
+`name@host:port` for a server, and `:memory:` for in-memory sqlite. Engines on
+one database share its name, so every in-memory engine is `:memory:`.
+
+
+## Decorators
+
+Every assertion is a decorator, on a function, a coroutine function, a
+generator or an async generator, a yield fixture, or above `@classmethod` and
+`@staticmethod`. Each call is its own block, checked when the call returns; a
+generator's block is checked when it finishes.
+
+```python
+class TestCheckout:
+    @assert_writes({Order: 2, Payment: 1})
+    def test_writes_an_order(self, user):
+        checkout(user)
+
+
+@pytest.fixture
+@assert_no_writes()
+def loaded_user(user):
+    yield User.objects.get(pk=user.pk)
+```
