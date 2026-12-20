@@ -1,0 +1,340 @@
+import re
+import threading
+
+import pytest
+from django.db import connection, transaction
+
+import pytest_query
+from pytest_query import (
+    assert_n_plus_one,
+    assert_no_n_plus_one,
+    assert_no_queries,
+    assert_no_writes,
+    assert_only_queries,
+    assert_queries,
+    assert_writes,
+    capture_queries,
+)
+from tests.django_app.models import Admin, Order, Payment, Post, Timestamped, User, checkout
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def user():
+    return User.objects.create(name="ada")
+
+
+@pytest.fixture
+def users():
+    rows = [User.objects.create(name=name) for name in ("ada", "bob", "cy")]
+    for u in rows:
+        Post.objects.create(user=u, title="hello")
+    return rows
+
+
+def fails(message=None):
+    """Asserts the block raises AssertionError, matching message as a regex."""
+    return pytest.raises(AssertionError, match=message)
+
+
+# --- assert_queries -------------------------------------------------------
+
+
+def test_any_query(user):
+    with assert_queries():
+        User.objects.first()
+
+    with fails(r"expected block to query the database, but no queries were made"), assert_queries():
+        pass
+
+
+def test_no_queries(user):
+    with assert_no_queries():
+        user.name  # noqa: B018
+
+    with fails(r"expected block not to query the database, but it made 1 query\n  \* SELECT"), assert_no_queries():
+        User.objects.first()
+
+
+def test_targets_are_tables_models_or_patterns(user):
+    with assert_queries("users"):
+        User.objects.first()
+    with assert_queries(User, exactly=1):
+        User.objects.first()
+    with assert_queries(re.compile(r"LIMIT 1\b")):
+        User.objects.first()
+    with assert_no_queries("orders", Payment):
+        User.objects.first()
+
+
+def test_counts(user):
+    with assert_queries(exactly=4):
+        checkout(user)
+    with assert_queries(at_most=5):
+        checkout(user)
+    with assert_queries(at_least=2):
+        checkout(user)
+    with assert_queries(between=(3, 4)):
+        checkout(user)
+    with assert_queries(Order, exactly=2):
+        checkout(user)
+    with assert_queries({"users": 1, Order: 2, "payments": (1, None)}):
+        checkout(user)
+
+    with (
+        fails(r"expected block to query 'orders' exactly 1 time, but it queried 'orders' 2 times"),
+        assert_queries(Order, exactly=1),
+    ):
+        checkout(user)
+
+
+def test_several_targets_get_a_summary(user):
+    message = (
+        r"expected block to query 'users' exactly 1 time and 'orders' exactly 1 time\n"
+        r"  users: 1 \(ok\)\n"
+        r"  orders: 2 \(expected exactly 1 time\)\n"
+        r"  - SELECT"
+    )
+    with fails(message), assert_queries({"users": 1, "orders": 1}):
+        checkout(user)
+
+
+def test_matching_narrows_before_counting(user):
+    with assert_queries("orders", matching="UPDATE", exactly=1):
+        checkout(user)
+    with assert_queries(matching=re.compile("^INSERT"), exactly=2):
+        checkout(user)
+
+
+def test_a_join_counts_for_each_table(user):
+    with assert_queries({"posts": 1, "users": 1}):
+        list(Post.objects.filter(user__name="ada"))
+
+
+# --- assert_only_queries --------------------------------------------------
+
+
+def test_only_queries(user):
+    with assert_only_queries("users", "orders", "payments"):
+        checkout(user)
+    with assert_only_queries({"users": 1, "orders": 2, "payments": 1}):
+        checkout(user)
+    with assert_only_queries("users", Order, re.compile('"payments"')):
+        checkout(user)
+    with assert_only_queries("users", "orders", {"payments": (0, None), "posts": (0, None)}):
+        checkout(user)
+
+
+def test_only_queries_lists_what_was_not_listed(user):
+    message = (
+        r"expected block to only query 'users' and 'orders'\n"
+        r"  users: 1 \(ok\)\n"
+        r"  orders: 2 \(ok\)\n"
+        r"  payments: 1 \(not listed\)\n"
+    )
+    with fails(message) as failure, assert_only_queries("users", "orders"):
+        checkout(user)
+    assert '* INSERT INTO "payments"' in str(failure.value)
+    assert '- SELECT "users"' in str(failure.value)
+
+
+# --- writes ---------------------------------------------------------------
+
+
+def test_writes(user):
+    with assert_no_writes():
+        list(User.objects.all())
+    with assert_writes({"orders": 2, "payments": 1}):
+        checkout(user)
+    with assert_no_writes("users"):
+        checkout(user)
+
+    with fails(r"expected block not to write to 'payments', but 1 of 4 queries did"), assert_no_writes("payments"):
+        checkout(user)
+
+
+def test_a_write_counts_only_the_table_it_writes(user):
+    with assert_writes("orders", exactly=1), assert_no_writes("users"):
+        Order.objects.filter(user__name="ada").update(total=0)
+
+
+# --- N+1 ------------------------------------------------------------------
+
+
+def test_n_plus_one_in_a_loop(users):
+    with assert_n_plus_one(on=Post):
+        for u in User.objects.all():
+            list(u.posts.all())
+
+    with assert_no_n_plus_one():
+        for u in User.objects.prefetch_related("posts"):
+            list(u.posts.all())
+
+
+def test_n_plus_one_message(users):
+    message = r"expected block not to cause N\+1 queries, but found 1:\n  3x SELECT .* FROM \"posts\""
+    with fails(message) as failure, assert_no_n_plus_one():
+        for u in User.objects.all():
+            list(u.posts.all())
+    assert "from tests/test_django.py:" in str(failure.value)
+
+
+def test_n_plus_one_in_a_request(client, users):
+    with assert_n_plus_one(on="posts"):
+        client.get("/users")
+    with assert_no_n_plus_one():
+        client.get("/users?preload=1")
+
+
+def test_each_request_is_its_own_run(client, users):
+    # the same view twice makes the same query from the same stack, once per request
+    with assert_no_n_plus_one(), assert_queries("users", exactly=2):
+        client.get(f"/users/{users[0].pk}")
+        client.get(f"/users/{users[0].pk}")
+
+
+def test_n_plus_one_narrowing(users):
+    with assert_no_n_plus_one(on="orders"), assert_no_n_plus_one(exclude=Post), assert_no_n_plus_one(matching="zzz"):
+        for u in User.objects.all():
+            list(u.posts.all())
+
+
+def test_no_repeats_explained(users):
+    with fails(r"but no query repeated"), assert_n_plus_one():
+        list(User.objects.all())
+
+    with fails(r"but 2 identical queries came from different call stacks"), assert_n_plus_one():
+        User.objects.filter(pk=1).first()
+        User.objects.filter(pk=1).first()
+
+
+# --- capture_queries ------------------------------------------------------
+
+
+def test_capture_queries(user):
+    with capture_queries() as queries:
+        checkout(user)
+
+    assert len(queries) == 4
+    assert queries.tables == ["users", "orders", "payments"]
+    assert queries.writes.tables == ["orders", "payments"]
+    assert len(queries.writes.touching(Order)) == 2
+    assert len(queries.reads) == 1
+    assert queries[0].operation == "select"
+    assert queries[0].database == "default"
+    assert queries[0].source.startswith("tests/django_app/models.py:")
+    assert queries.fingerprints[1].startswith('INSERT INTO "orders"')
+
+
+def test_assertions_return_the_queries(user):
+    with assert_queries() as queries:
+        checkout(user)
+    assert len(queries.touching("payments")) == 1
+
+
+def test_transactions_are_ignored(user):
+    with assert_queries(exactly=2), transaction.atomic():
+        with transaction.atomic():  # a savepoint
+            User.objects.create(name="x")
+        User.objects.create(name="y")
+
+
+def test_ignore_list(user):
+    pytest_query.ignore.append(re.compile(r'FROM "users"'))
+    with assert_no_queries():
+        User.objects.first()
+
+
+def test_ignore_list_is_restored_after_each_test():
+    assert pytest_query.ignore == ["transaction"]
+
+
+def test_ignoring(user):
+    with pytest_query.ignoring(re.compile("payments")), assert_only_queries("users", "orders"):
+        checkout(user)
+
+
+def test_bad_ignore_entry():
+    pytest_query.ignore.append("schema")
+    with pytest.raises(ValueError, match='entries are "transaction" or a compiled regex'), capture_queries():
+        pass
+
+
+def test_raw_sql(user):
+    with assert_queries("users", exactly=1), connection.cursor() as cursor:
+        cursor.execute("SELECT name FROM users WHERE id = %s", [user.pk])
+
+
+def test_bulk_create_and_executemany(user):
+    with assert_writes("posts", exactly=1):
+        Post.objects.bulk_create([Post(user=user, title=str(i)) for i in range(3)])
+    with assert_writes("posts", exactly=1) as queries, connection.cursor() as cursor:
+        cursor.executemany("INSERT INTO posts (user_id, title) VALUES (%s, %s)", [(user.pk, "a"), (user.pk, "b")])
+    assert "[2 rows]" in repr(queries)
+
+
+def test_other_threads_are_captured_and_marked(user):
+    def work():
+        with connection.cursor() as cursor:  # this thread's own connection
+            cursor.execute("SELECT 1")
+        connection.close()
+
+    with capture_queries() as queries:
+        thread = threading.Thread(target=work)
+        thread.start()
+        thread.join()
+    assert len(queries) == 1
+    assert "(other thread)" in repr(queries)
+
+
+# --- usage ----------------------------------------------------------------
+
+
+def test_exceptions_propagate(user):
+    with pytest.raises(ZeroDivisionError), assert_no_queries():
+        User.objects.first()
+        1 / 0  # noqa: B018
+
+
+@assert_queries("users", exactly=1)
+def test_as_a_decorator(db):
+    User.objects.first()
+
+
+# --- refusals -------------------------------------------------------------
+
+
+def test_refusals():
+    with pytest.raises(ValueError, match=r"Timestamped is abstract"):
+        assert_queries(Timestamped)
+    with pytest.raises(ValueError, match=r"Admin is a proxy for User .* target User or 'users' instead"):
+        assert_queries(Admin)
+    with pytest.raises(
+        ValueError, match=r"a count applies to one target; .*assert_queries\(\{'users': 1, 'orders': 1\}\)"
+    ):
+        assert_queries("users", "orders", exactly=1)
+    with pytest.raises(ValueError, match=r"a count applies to one target"):
+        assert_queries({"users": 1}, exactly=1)
+    with pytest.raises(ValueError, match=r"use between=\(2, 5\)"):
+        assert_queries(at_least=2, at_most=5)
+    with pytest.raises(ValueError, match=r"use exactly=3"):
+        assert_queries(at_least=3, at_most=3)
+    with pytest.raises(ValueError, match=r"can't both hold"):
+        assert_queries(exactly=1, at_least=2)
+    with pytest.raises(ValueError, match=r"for a range, use between=\(1, 2\)"):
+        assert_queries(exactly=(1, 2))
+    with pytest.raises(ValueError, match=r"count for 'users' must be"):
+        assert_queries({"users": -1})
+    with pytest.raises(ValueError, match=r"'users' is listed more than once"):
+        assert_queries("users", User)
+    with pytest.raises(ValueError, match=r"needs at least one table"):
+        assert_only_queries()
+    with pytest.raises(ValueError, match=r"list it as a target: assert_only_queries\(\.\.\., re\.compile\('x'\)\)"):
+        assert_only_queries("users", matching="x")
+    with pytest.raises(ValueError, match=r"on needs at least one"):
+        assert_no_n_plus_one(on=[])
+    with pytest.raises(TypeError, match=r"expected a compiled regex or str"):
+        assert_queries(matching=1)
+    with pytest.raises(TypeError, match=r"expected a table name or model"):
+        assert_queries(42)

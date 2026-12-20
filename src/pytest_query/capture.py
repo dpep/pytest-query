@@ -1,0 +1,265 @@
+"""Capturing a block's queries.
+
+Backends (Django, SQLAlchemy) hook their ORM once, globally, and hand every
+query to ``record``. While no capture is active, ``record`` returns at once.
+"""
+
+from __future__ import annotations
+
+import functools
+import itertools
+import os
+import re
+import site
+import sys
+import sysconfig
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from . import sql as SQL
+from .queries import Queries
+from .query import Query
+
+__all__ = ["begin_run", "capture", "end_run", "ignore", "record"]
+
+#: Queries that don't count: "transaction" (BEGIN, COMMIT, ROLLBACK and
+#: savepoints), or a compiled regex searched in the SQL, comments included,
+#: so a query-log tag can be ignored. Mutate it in place.
+ignore: list = ["transaction"]
+
+_TRANSACTION = re.compile(
+    r"\A\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|START\s+TRANSACTION)\b",
+    re.IGNORECASE,
+)
+
+_active: list = []
+_active_lock = threading.Lock()
+_installed = False
+_install_lock = threading.Lock()
+
+
+class _LiveQueries(Queries):
+    """The Queries a capture yields: filled in as the block runs."""
+
+    def __init__(self):
+        super().__init__()
+        self._items = []
+        self._lock = threading.Lock()
+
+    @property
+    def _queries(self):
+        with self._lock:
+            return tuple(self._items)
+
+    @_queries.setter
+    def _queries(self, value):  # Queries.__init__ assigns it
+        pass
+
+    def _append(self, query):
+        with self._lock:
+            self._items.append(query)
+
+    def freeze(self) -> Queries:
+        return Queries(self._queries)
+
+
+@contextmanager
+def capture():
+    """Captures the queries the block makes, on every database and thread,
+    until it exits. Yields a Queries that fills in as the block runs."""
+    _check_ignore()
+    _install()
+    queries = _LiveQueries()
+    with _active_lock:
+        _active.append(queries)
+    try:
+        yield queries
+    finally:
+        with _active_lock:
+            _active.remove(queries)
+
+
+def record(sql, params=None, many=False, database=None):
+    """Called by a backend for every query, on the thread that runs it."""
+    if not _active:
+        return
+    sql = sql if isinstance(sql, str) else str(sql)
+    if _ignored(sql):
+        return
+
+    query = Query(
+        sql=sql,
+        params=params,
+        many=bool(many),
+        database=database,
+        backtrace=_call_site(),
+        thread=threading.get_ident(),
+        run=_run.get(),
+    )
+    with _active_lock:
+        targets = list(_active)
+    for queries in targets:
+        queries._append(query)
+
+
+# --- ignore --------------------------------------------------------------
+
+
+def _check_ignore():
+    for entry in ignore:
+        if entry == "transaction" or isinstance(entry, re.Pattern):
+            continue
+        raise ValueError(
+            f'pytest_query.ignore holds {entry!r}; entries are "transaction" or a compiled regex (re.compile(...))'
+        )
+
+
+def _ignored(sql: str) -> bool:
+    for entry in ignore:
+        if entry == "transaction":
+            if _TRANSACTION.match(SQL.strip_comments(sql)):
+                return True
+        elif isinstance(entry, re.Pattern) and entry.search(sql):
+            return True
+    return False
+
+
+@contextmanager
+def ignoring(*patterns):
+    """Ignores more queries inside the block: compiled regexes, or
+    "transaction"."""
+    saved = list(ignore)
+    ignore.extend(patterns)
+    try:
+        _check_ignore()
+        yield
+    finally:
+        ignore[:] = saved
+
+
+# --- runs: one request or task -------------------------------------------
+
+_run: ContextVar = ContextVar("pytest_query_run", default=None)
+_run_ids = itertools.count(1)
+
+
+def begin_run():
+    """Starts a unit of work (a request or a task). Queries made in one
+    are kept apart from queries made in another when finding N+1s."""
+    _run.set(next(_run_ids))
+
+
+def end_run():
+    _run.set(None)
+
+
+# --- call site -----------------------------------------------------------
+
+_PACKAGE_DIR = os.path.dirname(os.path.realpath(__file__)) + os.sep
+_ROOT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg", "manage.py", "pytest.ini", "tox.ini", ".git")
+_LAUNCHERS = (
+    f"{os.sep}_pytest{os.sep}",
+    f"{os.sep}pluggy{os.sep}",
+    f"{os.sep}unittest{os.sep}",
+    os.path.join("django", "test", "runner.py"),
+    os.path.join("django", "core", "management") + os.sep,
+)
+
+
+def _find_root() -> str:
+    start = os.path.realpath(os.getcwd())
+    path = start
+    while True:
+        if any(os.path.exists(os.path.join(path, m)) for m in _ROOT_MARKERS):
+            return path
+        parent = os.path.dirname(path)
+        if parent == path:
+            return start
+        path = parent
+
+
+#: Frames under this directory are shown relative to it.
+project_root = _find_root()
+
+
+def _library_dirs():
+    dirs = set()
+    for key in ("stdlib", "platstdlib", "purelib", "platlib"):
+        path = sysconfig.get_paths().get(key)
+        if path:
+            dirs.add(os.path.realpath(path))
+    try:
+        dirs.update(os.path.realpath(p) for p in site.getsitepackages())
+    except AttributeError:  # some virtualenvs
+        pass
+    user = getattr(site, "getusersitepackages", lambda: None)()
+    if user:
+        dirs.add(os.path.realpath(user))
+    return tuple(d + os.sep for d in dirs)
+
+
+_LIBRARY_DIRS = _library_dirs()
+
+
+@functools.lru_cache(maxsize=4096)
+def _real(filename: str) -> str:
+    return os.path.realpath(filename)
+
+
+@functools.lru_cache(maxsize=4096)
+def _is_yours(path: str) -> bool:
+    """A frame of your code: outside installed packages, the standard
+    library and this package."""
+    if path.startswith(("<", _PACKAGE_DIR)):
+        return False
+    if f"{os.sep}site-packages{os.sep}" in path or f"{os.sep}dist-packages{os.sep}" in path:
+        return False
+    return not path.startswith(_LIBRARY_DIRS)
+
+
+def _display(path: str) -> str:
+    root = project_root + os.sep
+    return path.removeprefix(root)
+
+
+def _call_site() -> tuple:
+    """Your code's frames, innermost first, as "path:line in function"."""
+    frames = []
+    frame = sys._getframe(2)
+    while frame is not None:
+        code = frame.f_code
+        frames.append((code.co_filename, frame.f_lineno, code.co_name))
+        frame = frame.f_back
+
+    # cut whatever launched the run: the test runner and everything outward
+    for i in range(len(frames) - 1, -1, -1):
+        if any(marker in frames[i][0] for marker in _LAUNCHERS):
+            frames = frames[:i]
+            break
+
+    out = []
+    for filename, lineno, name in frames:
+        path = filename if filename.startswith("<") else _real(filename)
+        if _is_yours(path):
+            out.append(f"{_display(path)}:{lineno} in {name}")
+    return tuple(out)
+
+
+# --- backends ------------------------------------------------------------
+
+
+def _install():
+    global _installed
+    if _installed:
+        return
+    with _install_lock:
+        if _installed:
+            return
+        from .backends import django as django_backend
+        from .backends import sqlalchemy as sqlalchemy_backend
+
+        hooked = [backend.install() for backend in (django_backend, sqlalchemy_backend)]
+        if not any(hooked):
+            raise RuntimeError("pytest-query needs Django or SQLAlchemy installed to capture queries")
+        _installed = True

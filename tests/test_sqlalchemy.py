@@ -1,0 +1,102 @@
+import re
+
+import pytest
+from sqlalchemy import ForeignKey, String, create_engine, select, text, update
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, selectinload
+
+from pytest_query import (
+    assert_n_plus_one,
+    assert_no_n_plus_one,
+    assert_no_queries,
+    assert_only_queries,
+    assert_queries,
+    assert_writes,
+    capture_queries,
+)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Author(Base):
+    __tablename__ = "authors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
+    kind: Mapped[str] = mapped_column(String(10), default="author")
+    books: Mapped[list["Book"]] = relationship(back_populates="author")
+    __mapper_args__ = {"polymorphic_on": "kind", "polymorphic_identity": "author"}  # noqa: RUF012 - declarative idiom
+
+
+class Editor(Author):  # single-table inheritance
+    __mapper_args__ = {"polymorphic_identity": "editor"}  # noqa: RUF012 - declarative idiom
+
+
+class Book(Base):
+    __tablename__ = "books"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("authors.id"))
+    title: Mapped[str] = mapped_column(String(50))
+    author: Mapped[Author] = relationship(back_populates="books")
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        for name in ("ada", "bob", "cy"):
+            session.add(Author(name=name, books=[Book(title="hello")]))
+        session.commit()
+        session.expunge_all()
+        yield session
+
+
+def test_tables_and_counts(session):
+    with assert_queries(Author, exactly=1):
+        session.scalars(select(Author)).all()
+    with assert_queries(Book.__table__):
+        session.scalars(select(Book)).all()
+    with assert_no_queries():
+        Author(name="x")
+
+
+def test_only_and_writes(session):
+    with assert_only_queries("authors"), assert_writes("authors", exactly=1):
+        session.execute(update(Author).where(Author.name == "ada").values(name="z"))
+        session.flush()
+
+
+def test_n_plus_one(session):
+    with assert_n_plus_one(on=Book):
+        for author in session.scalars(select(Author)).all():
+            list(author.books)
+
+    session.expunge_all()
+    with assert_no_n_plus_one():
+        for author in session.scalars(select(Author).options(selectinload(Author.books))).all():
+            list(author.books)
+
+
+def test_capture(session):
+    with capture_queries() as queries:
+        session.execute(text("SELECT id FROM books WHERE title = :t"), {"t": "hello"}).all()
+    assert queries.tables == ["books"]
+    assert queries[0].fingerprint == "SELECT id FROM books WHERE title = ?"
+    assert queries[0].source.startswith("tests/test_sqlalchemy.py:")
+
+
+def test_savepoints_are_ignored(session):
+    with assert_queries(exactly=1), session.begin_nested():
+        session.add(Author(name="x"))
+
+
+def test_single_table_inheritance_is_refused():
+    with pytest.raises(ValueError, match=r"Editor shares the 'authors' table with Author"):
+        assert_queries(Editor)
+
+
+def test_matching(session):
+    with assert_queries("authors", matching=re.compile(r"WHERE"), exactly=1):
+        session.scalars(select(Author).where(Author.name == "ada")).all()
+        session.scalars(select(Author)).all()

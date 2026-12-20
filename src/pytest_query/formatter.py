@@ -1,0 +1,86 @@
+"""Renders captured queries for failure messages and Queries' repr."""
+
+from __future__ import annotations
+
+import threading
+
+__all__ = ["group", "line", "listing", "pluralize", "sentence"]
+
+
+def listing(queries, marked=()) -> str:
+    """One entry per query; marked ones (the cause of a failure) get a *.
+
+    * SELECT "users".* FROM "users" WHERE "users"."id" = %s  [1]  (users)
+        from app/models.py:12 in load
+    """
+    databases = several_databases(queries)
+    me = threading.get_ident()
+    entries = []
+    for q in queries:
+        marker = "*" if any(q is m for m in marked) else "-"
+        entries.append(entry(f"  {marker} {line(q, databases=databases, me=me)}", q.backtrace[:1]))
+    return "\n".join(entries)
+
+
+def several_databases(queries) -> bool:
+    """Databases are named only in a project with more than one."""
+    from .backends.django import several_databases as django_several
+
+    configured = django_several()
+    if configured is not None:
+        return configured
+    return len({q.database for q in queries if q.database is not None}) > 1
+
+
+def with_database(text, query, databases) -> str:
+    """ "audits @replica" when databases are named."""
+    return f"{text} @{query.database}" if databases and query.database else text
+
+
+def group(queries) -> str:
+    """An N+1 group: its size, the shared fingerprint and the full call site."""
+    first = queries[0]
+    return entry(f"  {len(queries)}x {first.fingerprint}", first.call_stack)
+
+
+def line(query, databases=False, me=None) -> str:
+    parts = [query.sql]
+    params = _params(query)
+    if params:
+        parts.append(params)
+    tables = ", ".join(query.tables) if query.tables else "no tables"
+    parts.append(f"({with_database(tables, query, databases)})")
+    if me is not None and query.thread != me:
+        parts.append("(other thread)")
+    return "  ".join(parts)
+
+
+def _params(query) -> str:
+    params = query.params
+    if params is None or (hasattr(params, "__len__") and len(params) == 0):
+        return ""
+    if query.many:
+        return f"[{pluralize(len(params), 'row')}]"
+    if isinstance(params, tuple):
+        params = list(params)
+    return repr(params)
+
+
+def entry(head, frames) -> str:
+    if not frames:
+        return head
+    first, *rest = frames
+    return "\n".join([head, f"      from {first}", *(f"           {frame}" for frame in rest)])
+
+
+def pluralize(count, noun) -> str:
+    if count == 1:
+        return f"{count} {noun}"
+    return f"{count} {noun[:-1] + 'ies' if noun.endswith('y') else noun + 's'}"
+
+
+def sentence(words, joiner) -> str:
+    words = list(words)
+    if len(words) < 2:
+        return "".join(words)
+    return f"{', '.join(words[:-1])} {joiner} {words[-1]}"
