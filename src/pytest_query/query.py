@@ -1,63 +1,18 @@
-"""One captured query, and the table targets queries are matched against."""
+"""One captured query."""
 
 from __future__ import annotations
 
-import re
 import threading
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import Any
 
 from . import sql as SQL
+from .errors import hide_own_errors
+from .targets import TableTarget, same_table, table
 
-if TYPE_CHECKING:
-    from sqlalchemy import FromClause
-
-__all__ = ["Pattern", "Query", "Table", "TableTarget", "Target", "same_table", "table"]
-
-#: A pattern over the SQL: a compiled regex is searched, a str is a substring.
-Pattern: TypeAlias = "str | re.Pattern[str]"
-#: A table name, a Django or SQLAlchemy model, or a SQLAlchemy Table
-#: (typed as FromClause, as ``Model.__table__`` is).
-TableTarget: TypeAlias = "str | type | FromClause | Table"
-#: A table target, or a compiled regex searched in the SQL.
-Target: TypeAlias = "TableTarget | re.Pattern[str]"
-
-
-def hide_own_errors(excinfo) -> bool:
-    """For pytest's ``__tracebackhide__``: drop a module's frames from the
-    failures and refusals it raises, so the traceback ends at the caller's
-    line. --full-trace still shows them."""
-    return excinfo is not None and excinfo.errisinstance((AssertionError, ValueError, TypeError))
-
+__all__ = ["Query"]
 
 __tracebackhide__ = hide_own_errors
-
-
-@dataclass(frozen=True)
-class Table:
-    """What a table target matches: a table name and, for a Django model, the
-    databases the router sends it to. None databases: any database."""
-
-    name: str
-    databases: frozenset[str] | None = None
-
-    def __repr__(self) -> str:
-        return repr(self.name)
-
-    def __str__(self) -> str:
-        return self.name
-
-    def matches_database(self, database: str | None) -> bool:
-        """A query with no recorded database could be on any."""
-        return self.databases is None or database is None or database in self.databases
-
-    def overlaps(self, other: object) -> bool:
-        """Whether one query could match both."""
-        return (
-            isinstance(other, Table)
-            and self.name == other.name
-            and (self.databases is None or other.databases is None or self.databases == other.databases)
-        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -119,38 +74,3 @@ class Query:
 
     def __repr__(self) -> str:
         return f"<Query {self.sql!r}>"
-
-
-def same_table(a: str, b: str) -> bool:
-    """Equal, or one side schema-qualified and its last segment the other's
-    bare name. Two different schemas never match. Case is ignored, as SQL
-    does for unquoted names."""
-    a, b = a.lower(), b.lower()
-    if a == b:
-        return True
-    if ("." in a) == ("." in b):
-        return False
-    qualified, bare = (a, b) if "." in a else (b, a)
-    return qualified.split(".")[-1] == bare
-
-
-def table(target: TableTarget) -> Table:
-    """A Table, from a table name, a Django model, a SQLAlchemy model or
-    Table, or a Table."""
-    if isinstance(target, Table):
-        return target
-    if isinstance(target, str):
-        if target:
-            return Table(target)
-    else:
-        # deferred: the backends import capture, which imports this module
-        from .backends import model_table
-
-        resolved = model_table(target)
-        if resolved:
-            return resolved
-    raise TypeError(f"expected a table name or model, got {target!r}")
-
-
-def is_pattern(target) -> bool:
-    return isinstance(target, re.Pattern)

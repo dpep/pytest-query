@@ -2,7 +2,7 @@ import pytest
 
 from pytest_query import Queries, Query, capture_queries, formatter
 from pytest_query.capture import record, run
-from pytest_query.query import Table, same_table
+from pytest_query.targets import Table, same_table
 
 
 def test_same_table():

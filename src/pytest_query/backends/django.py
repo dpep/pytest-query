@@ -5,7 +5,8 @@ installed) for N+1 detection."""
 from __future__ import annotations
 
 from .. import capture
-from ..query import Table, hide_own_errors
+from ..errors import hide_own_errors
+from ..targets import Table
 
 __tracebackhide__ = hide_own_errors
 

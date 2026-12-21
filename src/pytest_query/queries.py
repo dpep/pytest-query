@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import overload
 
-from .query import Pattern, Query, TableTarget, hide_own_errors, table
+from .errors import hide_own_errors
+from .query import Query
+from .targets import Pattern, TableTarget, matcher, table
 
 __tracebackhide__ = hide_own_errors
 
@@ -68,7 +69,7 @@ class Queries(Sequence[Query]):
     def matching(self, pattern: Pattern) -> Queries:
         """A compiled regex (searched), or a str matched as a substring of the
         SQL, comments aside."""
-        matches = _matcher(pattern)
+        matches = matcher(pattern)
         return self._narrow(q for q in self._queries if matches(q.sql_without_comments))
 
     def n_plus_ones(self) -> list[Queries]:
@@ -88,17 +89,3 @@ class Queries(Sequence[Query]):
 
     def _narrow(self, queries: Iterable[Query]) -> Queries:
         return Queries(queries, writes=self._writes)
-
-
-def _matcher(pattern: Pattern) -> Callable[[str], bool]:
-    if isinstance(pattern, re.Pattern):
-        return lambda sql: pattern.search(sql) is not None
-    if isinstance(pattern, str):
-        return lambda sql: pattern in sql
-    raise TypeError(f"expected a compiled regex or str, got {pattern!r}")
-
-
-def check_pattern(pattern: Pattern) -> Pattern:
-    """Raises now on a bad pattern, not when the block runs."""
-    _matcher(pattern)
-    return pattern

@@ -4,7 +4,7 @@ resolves that ORM's models. The rest of the package goes through here."""
 
 from __future__ import annotations
 
-from ..query import Table
+from ..targets import Table
 from . import django, sqlalchemy
 
 

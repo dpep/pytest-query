@@ -7,22 +7,18 @@ with an expected count: an int, a (min, max) tuple, or None ("at least once").
 
 from __future__ import annotations
 
-import contextlib
-import copy
-import difflib
-import functools
-import inspect
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 from types import TracebackType
-from typing import Any, Never, TypeAlias, TypeVar, cast
+from typing import Any, Never, TypeAlias
 
-from . import backends
 from . import formatter as F
+from .block import Block
 from .capture import capture
-from .queries import Queries, check_pattern
-from .query import Pattern, Table, Target, hide_own_errors, is_pattern, same_table, table
+from .errors import hide_own_errors
+from .queries import Queries
+from .targets import Pattern, Table, Target, check_names, check_pattern, is_pattern, same_table, table
 
 __all__ = [
     "assert_n_plus_one",
@@ -38,8 +34,6 @@ __all__ = [
 Count: TypeAlias = "int | tuple[int | None, int | None]"
 #: Targets, or a dict of target => count.
 Targets: TypeAlias = "Target | Mapping[Any, Count]"
-
-_F = TypeVar("_F", bound=Callable[..., Any])
 
 __tracebackhide__ = hide_own_errors
 
@@ -144,18 +138,10 @@ def assert_no_n_plus_one(
 # --- shared --------------------------------------------------------------
 
 
-# in a str target, these mean SQL, which would never match a table name
-_SQL_IN_A_NAME = re.compile(r"[\s(*]")
-
-
 def _key(target):
     """A regex stays a pattern; anything else is a Table."""
     if is_pattern(target):
         return target
-    if isinstance(target, str) and _SQL_IN_A_NAME.search(target):
-        raise ValueError(
-            f"{target!r} can't be a table name; to match SQL, use a compiled regex: re.compile(r'{re.escape(target)}')"
-        )
     return table(target)
 
 
@@ -183,20 +169,11 @@ def _range(value) -> tuple[int, int | None] | None:
     return (lo, hi) if hi is None or lo <= hi else None
 
 
-class _Assertion:
+class _Assertion(Block):
     names: list[str]  # the targets given as table names
 
-    def __call__(self, func: _F) -> _F:
-        """As a decorator, each call of func is its own block, checked when
-        the call returns, or a generator finishes. A block counts every query
-        made while it is open, so an outer call's block also counts its
-        recursive calls' queries, and other threads'."""
-        if isinstance(func, (classmethod, staticmethod)):
-            return cast("_F", type(func)(self(func.__func__)))
-        return _decorate(self, func)
-
     def __enter__(self) -> Queries:
-        _refuse_typos(self.names)
+        check_names(self.names)
         self._capture = capture()
         self.queries = self._capture.__enter__()
         return self.queries
@@ -213,69 +190,6 @@ class _Assertion:
 
     def _check(self, queries: Queries) -> str | None:
         raise NotImplementedError
-
-
-def _refuse_typos(names):
-    """A table name close to a model's table, but not one, is a typo, which
-    would pass any count that allows zero. A schema-qualified name, or one
-    close to no model's table, passes: raw tables and other schemas aren't
-    models."""
-    if not names:
-        return
-    known = backends.known_tables()
-    for name in names:
-        guess = "." not in name and _guess(name, known)
-        if guess:
-            pattern = rf"\b{re.escape(name)}\b"
-            raise ValueError(
-                f"{name!r} names no model's table; did you mean {guess!r}? "
-                f"To target it anyway, use a compiled regex: re.compile(r'{pattern}')"
-            )
-
-
-def _guess(name, known) -> str | None:
-    """The known table's bare name that name most likely misspells; None if
-    name is known or close to none."""
-    if any(same_table(name, k) for k in known):
-        return None
-    close = difflib.get_close_matches(name.lower(), {k.rsplit(".", 1)[-1].lower() for k in known}, n=1)
-    return close[0] if close else None
-
-
-def _decorate(cm: _Assertion, func: _F) -> _F:
-    """Each call of func runs inside a fresh copy of cm, a coroutine's or
-    generator's body included, as contextlib.ContextDecorator does from
-    Python 3.15."""
-    wrapper = functools.wraps(func)
-    if inspect.isasyncgenfunction(func):
-
-        async def asyncgen_inner(*args, **kwargs):
-            with copy.copy(cm):
-                async with contextlib.aclosing(func(*args, **kwargs)) as gen:
-                    async for value in gen:
-                        yield value
-
-        return cast("_F", wrapper(asyncgen_inner))
-    if inspect.iscoroutinefunction(func):
-
-        async def async_inner(*args, **kwargs):
-            with copy.copy(cm):
-                return await func(*args, **kwargs)
-
-        return cast("_F", wrapper(async_inner))
-    if inspect.isgeneratorfunction(func):
-
-        def gen_inner(*args, **kwargs):
-            with copy.copy(cm), contextlib.closing(func(*args, **kwargs)) as gen:
-                return (yield from gen)
-
-        return cast("_F", wrapper(gen_inner))
-
-    def inner(*args, **kwargs):
-        with copy.copy(cm):
-            return func(*args, **kwargs)
-
-    return cast("_F", wrapper(inner))
 
 
 # --- query / only / writes -----------------------------------------------
