@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from collections.abc import Collection, Mapping
 from types import TracebackType
-from typing import Any, Never, TypeAlias
+from typing import Any, TypeAlias
 
 from . import formatter as F
 from .block import Block
@@ -120,28 +120,25 @@ def assert_only_writes(
 
 
 def assert_n_plus_one(
-    *targets: Never,
-    on: Target | Collection[Target] | None = None,
+    *targets: Target,
     exclude: Target | Collection[Target] | None = None,
     matching: Pattern | None = None,
 ) -> _NPlusOneAssertion:
-    """The block runs the same read two or more times from the same call
-    stack: an N+1. Pins a known N+1, so its fix gets noticed."""
-    _refuse_positional("assert_n_plus_one", targets)
-    return _NPlusOneAssertion("assert_n_plus_one", on=on, exclude=exclude, matching=matching, negate=False)
+    """The block has an N+1, on any of the targets if given: the same read, two
+    or more times from the same call stack. Pins a known N+1, so its fix gets
+    noticed."""
+    return _NPlusOneAssertion("assert_n_plus_one", targets, exclude=exclude, matching=matching, negate=False)
 
 
 def assert_no_n_plus_one(
-    *targets: Never,
-    on: Target | Collection[Target] | None = None,
+    *targets: Target,
     exclude: Target | Collection[Target] | None = None,
     matching: Pattern | None = None,
 ) -> _NPlusOneAssertion:
-    """The block has no N+1. ``on`` narrows to N+1s touching these targets,
-    ``exclude`` leaves out the ones touching these, and ``matching`` narrows
+    """The block has no N+1, or none on any of the targets. ``exclude`` leaves
+    out the ones touching a target, or a list of them, and ``matching`` narrows
     by SQL."""
-    _refuse_positional("assert_no_n_plus_one", targets)
-    return _NPlusOneAssertion("assert_no_n_plus_one", on=on, exclude=exclude, matching=matching, negate=True)
+    return _NPlusOneAssertion("assert_no_n_plus_one", targets, exclude=exclude, matching=matching, negate=True)
 
 
 # --- shared --------------------------------------------------------------
@@ -488,36 +485,20 @@ def _phrase(count) -> str:
 # --- N+1 -----------------------------------------------------------------
 
 
-def _refuse_positional(name, targets):
-    if targets:
-        written = ", ".join(t.__name__ if isinstance(t, type) else repr(t) for t in targets)
-        on = written if len(targets) == 1 else f"[{written}]"
-        raise ValueError(f"{name} takes its targets as on=: {name}(on={on})")
-
-
 class _NPlusOneAssertion(_Assertion):
-    def __init__(self, name, on, exclude, matching, negate):
+    def __init__(self, name, targets, exclude, matching, negate):
         self.name = name
         self.negate = negate
-        self.on = self._keys("on", on)
-        self.exclude = self._keys("exclude", exclude)
-        self.names = [t for t in (*self._listed(on), *self._listed(exclude)) if isinstance(t, str)]
+        if exclude is None:
+            exclude = ()
+        elif not isinstance(exclude, (list, tuple, set, frozenset)):
+            exclude = (exclude,)
+        elif not exclude:
+            raise ValueError("exclude needs at least one table, model or pattern")
+        self.targets = [_key(t) for t in targets]
+        self.exclude = [_key(t) for t in exclude]
+        self.names = [t for t in (*targets, *exclude) if isinstance(t, str)]
         self.pattern = check_pattern(matching) if matching is not None else None
-
-    @staticmethod
-    def _listed(targets):
-        if targets is None:
-            return []
-        return targets if isinstance(targets, (list, tuple, set, frozenset)) else [targets]
-
-    @classmethod
-    def _keys(cls, kwarg, targets):
-        if targets is None:
-            return []
-        targets = cls._listed(targets)
-        if not targets:
-            raise ValueError(f"{kwarg} needs at least one table, model or pattern")
-        return [_key(t) for t in targets]
 
     def _check(self, queries):
         all_groups = queries.n_plus_ones
@@ -539,7 +520,7 @@ class _NPlusOneAssertion(_Assertion):
         return f"{head}, but found {len(all_groups)} elsewhere:\n{_groups(all_groups)}"
 
     def _wanted(self, group) -> bool:
-        if self.on and not self._touches(group, self.on):
+        if self.targets and not self._touches(group, self.targets):
             return False
         if self.exclude and self._touches(group, self.exclude):
             return False
@@ -551,12 +532,12 @@ class _NPlusOneAssertion(_Assertion):
 
     def _description(self):
         desc = "cause N+1 queries"
-        if self.on:
-            desc += f" on {F.sentence((repr(k) for k in self.on), 'or')}"
+        if self.targets:
+            desc += f" on {F.sentence((repr(k) for k in self.targets), 'or')}"
         if self.pattern is not None:
             desc += f" matching {self.pattern!r}"
         if self.exclude:
-            desc += f" (ignoring those on {F.sentence((repr(k) for k in self.exclude), 'or')})"
+            desc += f" (excluding those on {F.sentence((repr(k) for k in self.exclude), 'or')})"
         return desc
 
     @staticmethod

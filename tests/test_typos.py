@@ -22,7 +22,7 @@ def known(monkeypatch):
         (lambda: assert_queries({"store_bok": 0}), "store_book"),
         (lambda: assert_queries("author"), "store_author"),
         (lambda: assert_queries("evnts"), "events"),  # bare, as written: it matches the table in any schema
-        (lambda: assert_no_n_plus_one(on="store_bok"), "store_book"),
+        (lambda: assert_no_n_plus_one("store_bok"), "store_book"),
         (lambda: assert_n_plus_one(exclude=["store_book", "store_authr"]), "store_author"),
     ],
 )
@@ -53,7 +53,7 @@ def test_sql_given_as_a_table_name_is_refused(target):
     with pytest.raises(ValueError, match=r"can't be a table name; to match SQL, use a compiled regex: re\.compile"):
         assert_no_queries(target)
     with pytest.raises(ValueError, match="can't be a table name"):
-        assert_no_n_plus_one(on=[target])
+        assert_no_n_plus_one(target)
 
 
 @pytest.mark.parametrize("target", ["INSERT", "select", "Drop"])

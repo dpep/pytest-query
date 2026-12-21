@@ -70,7 +70,7 @@ def test_only_and_writes(session):
 
 
 def test_n_plus_one(session):
-    with assert_n_plus_one(on=Book):
+    with assert_n_plus_one(Book):
         for author in session.scalars(select(Author)).all():
             list(author.books)
 
@@ -149,7 +149,7 @@ def test_asyncio_queries_have_call_sites():
             with assert_no_n_plus_one(), capture_queries() as queries:
                 await lookup(conn, 1)  # one lookup here
                 await lookup(conn, 2)  # and another, from a different line
-            with assert_n_plus_one(on=Author):
+            with assert_n_plus_one(Author):
                 for author_id in (1, 2):
                     await lookup(conn, author_id)
         await engine.dispose()

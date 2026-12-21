@@ -205,7 +205,7 @@ def test_only_writes_judges_a_write_by_the_table_it_writes(user):
 
 
 def test_n_plus_one_in_a_loop(users):
-    with assert_n_plus_one(on=Post):
+    with assert_n_plus_one(Post):
         for u in User.objects.all():
             list(u.posts.all())
 
@@ -223,7 +223,7 @@ def test_n_plus_one_message(users):
 
 
 def test_n_plus_one_in_a_request(client, users):
-    with assert_n_plus_one(on="posts"):
+    with assert_n_plus_one("posts"):
         client.get("/users")
     with assert_no_n_plus_one():
         client.get("/users?preload=1")
@@ -237,12 +237,16 @@ def test_each_request_is_its_own_run(client, users):
 
 
 def test_n_plus_one_narrowing(users):
-    with assert_no_n_plus_one(on="orders"), assert_no_n_plus_one(exclude=Post), assert_no_n_plus_one(matching="zzz"):
+    with assert_no_n_plus_one("orders"), assert_no_n_plus_one(exclude=Post), assert_no_n_plus_one(matching="zzz"):
         for u in User.objects.all():
             list(u.posts.all())
 
-    excluded = r"expected block not to cause N\+1 queries on 'posts' \(ignoring those on 'users'\), but found 1:"
-    with fails(excluded), assert_no_n_plus_one(on="posts", exclude="users"):
+    with fails(r"N\+1 queries on 'orders' or 'posts', but found 1:"), assert_no_n_plus_one("orders", Post):
+        for u in User.objects.all():
+            list(u.posts.all())
+
+    excluded = r"expected block not to cause N\+1 queries on 'posts' \(excluding those on 'users'\), but found 1:"
+    with fails(excluded), assert_no_n_plus_one("posts", exclude="users"):
         for u in User.objects.all():
             list(u.posts.all())
 
@@ -391,12 +395,8 @@ def test_refusals():
         assert_only_writes()
     with pytest.raises(ValueError, match=r"list it as a target: assert_only_writes\("):
         assert_only_writes("users", matching="x")
-    with pytest.raises(ValueError, match=r"on needs at least one"):
-        assert_no_n_plus_one(on=[])
-    with pytest.raises(ValueError, match=r"takes its targets as on=: assert_n_plus_one\(on=\['users', User\]\)"):
-        assert_n_plus_one("users", User)
-    with pytest.raises(ValueError, match=r"assert_no_n_plus_one\(on='users'\)"):
-        assert_no_n_plus_one("users")
+    with pytest.raises(ValueError, match=r"exclude needs at least one"):
+        assert_no_n_plus_one(exclude=[])
     with pytest.raises(TypeError, match=r"expected a compiled regex or str"):
         assert_queries(matching=1)
     with pytest.raises(TypeError, match=r"expected a table name or model"):
