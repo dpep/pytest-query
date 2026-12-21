@@ -6,7 +6,6 @@ from types import MappingProxyType
 import pytest
 from django.db import connection, transaction
 
-import pytest_query
 from pytest_query import (
     Queries,
     Query,
@@ -19,6 +18,7 @@ from pytest_query import (
     assert_queries,
     assert_writes,
     capture_queries,
+    ignore_queries,
 )
 from tests.django_app.models import Admin, Order, Payment, Post, Report, Timestamped, User, checkout
 
@@ -292,14 +292,14 @@ def test_transactions_are_ignored(user):
         User.objects.create(name="y")
 
 
-@pytest.mark.query_ignore(r'FROM "users"')
+@pytest.mark.ignore_queries(r'FROM "users"')
 def test_ignore_marker(user):
     with assert_no_queries():
         User.objects.first()
 
 
-def test_ignoring(user):
-    with pytest_query.ignoring(re.compile("payments")), assert_only_queries("users", "orders"):
+def test_ignore_queries(user):
+    with ignore_queries(re.compile("payments")), assert_only_queries("users", "orders"):
         checkout(user)
 
 
@@ -397,7 +397,7 @@ def test_refusals():
         assert_only_writes("users", matching="x")
     with pytest.raises(ValueError, match=r"exclude needs at least one"):
         assert_no_n_plus_one(exclude=[])
-    with pytest.raises(TypeError, match=r"expected a compiled regex or str"):
+    with pytest.raises(TypeError, match=r"expected a str or compiled regex"):
         assert_queries(matching=1)
     with pytest.raises(TypeError, match=r"expected a table name or model"):
         assert_queries(42)

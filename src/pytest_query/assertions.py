@@ -16,7 +16,7 @@ from typing import Any, TypeAlias
 
 from . import formatter as F
 from .block import Block
-from .capture import capture
+from .capture import capture_queries
 from .errors import hide_own_errors
 from .queries import Queries
 from .targets import Pattern, Table, Target, check_names, check_pattern, is_pattern, same_table, table
@@ -211,7 +211,7 @@ class _Assertion(Block):
 
     def __enter__(self) -> Queries:
         check_names(self.names)
-        self._capture = capture()
+        self._capture = capture_queries()
         self.queries = self._capture.__enter__()
         return self.queries
 

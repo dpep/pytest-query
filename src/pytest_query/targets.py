@@ -171,7 +171,7 @@ def matcher(pattern: Pattern) -> Callable[[str], bool]:
         return lambda sql: pattern.search(sql) is not None
     if isinstance(pattern, str):
         return lambda sql: pattern in sql
-    raise TypeError(f"expected a compiled regex or str, got {pattern!r}")
+    raise TypeError(f"expected a str or compiled regex, got {pattern!r}")
 
 
 def check_pattern(pattern: Pattern) -> Pattern:

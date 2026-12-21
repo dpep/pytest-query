@@ -26,8 +26,7 @@ from .assertions import (
     assert_queries,
     assert_writes,
 )
-from .capture import capture as capture_queries
-from .capture import ignoring
+from .capture import capture_queries, ignore_queries
 from .queries import Queries
 from .query import Query
 
@@ -45,5 +44,5 @@ __all__ = [
     "assert_queries",
     "assert_writes",
     "capture_queries",
-    "ignoring",
+    "ignore_queries",
 ]

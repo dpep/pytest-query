@@ -1,5 +1,5 @@
-"""pytest plugin: queries to ignore, for the run (the ``query_ignore`` ini
-option) or for one test (the ``query_ignore`` marker)."""
+"""pytest plugin: queries to ignore, for the run (the ``ignore_queries`` ini
+option) or for one test (the ``ignore_queries`` marker)."""
 
 import pytest
 
@@ -7,22 +7,22 @@ from . import capture
 
 
 def pytest_addoption(parser):
-    parser.addini("query_ignore", type="linelist", default=[], help="text in the SQL of queries not to count")
+    parser.addini("ignore_queries", type="linelist", default=[], help="text in the SQL of queries not to count")
 
 
 def pytest_configure(config):
     config.addinivalue_line(
-        "markers", "query_ignore(*patterns): don't count queries containing a str or matching a regex"
+        "markers", "ignore_queries(*patterns): don't count queries containing a str or matching a regex"
     )
-    capture.ignore_always(config.getini("query_ignore"))
+    capture.ignore_for_run(config.getini("ignore_queries"))
 
 
 @pytest.fixture(autouse=True)
 def _pytest_query_ignore(request):
-    patterns = [p for marker in request.node.iter_markers("query_ignore") for p in marker.args]
+    patterns = [p for marker in request.node.iter_markers("ignore_queries") for p in marker.args]
     try:
-        ignoring = capture.ignoring(*patterns)
+        ignored = capture.ignore_queries(*patterns)
     except TypeError as error:
-        raise TypeError(f"query_ignore marker: {error}") from None
-    with ignoring:
+        raise TypeError(f"ignore_queries marker: {error}") from None
+    with ignored:
         yield

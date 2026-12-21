@@ -14,28 +14,32 @@ import site
 import sys
 import sysconfig
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
 from . import sql as SQL
+from .block import Block
 from .queries import Queries
 from .query import Query
+from .targets import Pattern, check_pattern, matcher
 
-__all__ = ["begin_run", "capture", "end_run", "ignore_always", "ignoring", "record", "run"]
+__all__ = ["begin_run", "capture_queries", "end_run", "ignore_for_run", "ignore_queries", "record", "run"]
 
-# patterns of queries that don't count, searched in the SQL, comments included
-# so a query-log tag can be ignored: a str as a substring, compiled; transactions
-# (BEGIN, COMMIT, ROLLBACK and savepoints) never count
-_ignore: tuple[re.Pattern[str], ...] = ()
+# Queries that don't count: transactions (BEGIN, COMMIT, ROLLBACK and
+# savepoints) never do, nor any matching these patterns, for the whole run or in
+# an open ignore_queries block. Searched in the SQL with its comments, so a
+# query-log tag can be ignored.
+_ignored_for_run: tuple[Pattern, ...] = ()
+_ignoring: list[ignore_queries] = []
 
 _TRANSACTION = re.compile(
     r"\A\s*(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|END|START\s+TRANSACTION)\b",
     re.IGNORECASE,
 )
 
-_active: list[_LiveQueries] = []
-_active_lock = threading.Lock()
+_active: list[capture_queries] = []
+_lock = threading.Lock()  # guards _active and _ignoring
 _installed = False
 _install_lock = threading.Lock()
 
@@ -56,21 +60,21 @@ class _LiveQueries(Queries):
         self._queries = tuple(self._items)
 
 
-@contextmanager
-def capture() -> Iterator[Queries]:
+class capture_queries:
     """Captures the queries the block makes, on every database and thread,
     until it exits. Yields a Queries that fills in as the block runs."""
-    _install()
-    queries = _LiveQueries()
-    with _active_lock:
-        _active.append(queries)
-    try:
-        yield queries
-    finally:
-        with _active_lock:
-            # by identity: Queries compare by contents, and nested captures can match
-            _active[:] = [q for q in _active if q is not queries]
-            queries._close()
+
+    def __enter__(self) -> Queries:
+        _install()
+        self._queries = _LiveQueries()
+        with _lock:
+            _active.append(self)
+        return self._queries
+
+    def __exit__(self, *_: object) -> None:
+        with _lock:
+            _active.remove(self)
+            self._queries._close()
 
 
 def record(sql, params=None, many=False, database=None, outer_frame=None):
@@ -93,9 +97,9 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
         run=_run.get(),
     )
     # under the lock, so nothing lands in a capture after it closes
-    with _active_lock:
-        for queries in _active:
-            queries._append(query)
+    with _lock:
+        for active in _active:
+            active._queries._append(query)
 
 
 # --- ignore --------------------------------------------------------------
@@ -104,39 +108,34 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
 def _ignored(sql: str) -> bool:
     if _TRANSACTION.match(SQL.strip_comments(sql)):
         return True
-    return any(pattern.search(sql) for pattern in _ignore)
+    with _lock:
+        patterns = [*_ignored_for_run, *(p for block in _ignoring for p in block._patterns)]
+    return any(matcher(pattern)(sql) for pattern in patterns)
 
 
-def _compile(pattern: str | re.Pattern[str]) -> re.Pattern[str]:
-    if isinstance(pattern, re.Pattern):
-        return pattern
-    if isinstance(pattern, str):
-        return re.compile(re.escape(pattern))
-    raise TypeError(f"expected a str or compiled regex to ignore, got {pattern!r}")
-
-
-def ignore_always(patterns) -> None:
+def ignore_for_run(patterns: Iterable[str]) -> None:
     """Ignores queries matching these patterns from now on, in place of any
     set before."""
-    global _ignore
-    _ignore = tuple(_compile(p) for p in patterns)
+    global _ignored_for_run
+    _ignored_for_run = tuple(patterns)
 
 
-class ignoring:
+class ignore_queries(Block):
     """Ignores more queries inside the block, on every thread: each pattern a
-    str found in the SQL, or a compiled regex searched in it."""
+    str found in the SQL, or a compiled regex searched in it. Also a
+    decorator."""
 
-    def __init__(self, *patterns: str | re.Pattern[str]):
-        self._patterns = tuple(_compile(p) for p in patterns)
+    def __init__(self, *patterns: Pattern):
+        self._patterns = tuple(check_pattern(p) for p in patterns)
 
     def __enter__(self) -> None:
-        global _ignore
-        self._saved = _ignore
-        _ignore = (*_ignore, *self._patterns)
+        with _lock:
+            _ignoring.append(self)
 
-    def __exit__(self, *_) -> None:
-        global _ignore
-        _ignore = self._saved
+    def __exit__(self, *_: object) -> None:
+        # not restoring what was there: decorated coroutines can overlap
+        with _lock:
+            _ignoring.remove(self)
 
 
 # --- runs: one request or task -------------------------------------------
