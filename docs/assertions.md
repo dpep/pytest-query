@@ -247,7 +247,7 @@ A statement keyword is SQL, and so is a str with whitespace, `(` or `*` in it,
 such as `"COUNT(*)"`:
 
 ```
-ValueError: 'INSERT' is a SQL keyword; to match SQL, use matching='INSERT', or a compiled regex: re.compile(r'\bINSERT\b')
+ValueError: 'INSERT' is a SQL keyword; to match SQL, use a compiled regex: re.compile(r'\bINSERT\b')
 ```
 
 `queries.touching()` refuses the same names.

@@ -58,7 +58,9 @@ def test_sql_given_as_a_table_name_is_refused(target):
 
 @pytest.mark.parametrize("target", ["INSERT", "select", "Drop"])
 def test_a_statement_keyword_is_refused(target):
-    advice = rf"{target!r} is a SQL keyword; .* matching='{target.upper()}', or a compiled regex"
+    advice = (
+        rf"{target!r} is a SQL keyword; to match SQL, use a compiled regex: re\.compile\(r'\\b{target.upper()}\\b'\)"
+    )
     with pytest.raises(ValueError, match=advice), assert_no_queries(target):
         pass
 
@@ -67,6 +69,14 @@ def test_a_statement_keyword_that_names_a_models_table_is_allowed(monkeypatch):
     monkeypatch.setattr("pytest_query.backends.known_tables", lambda: {"audit.update"})
     with assert_no_queries("update"):
         pass
+
+
+@pytest.mark.parametrize("name", ['"store_books"', "`store_books`", "[store_books]"])
+def test_the_regex_for_a_quoted_name_matches_the_table(name):
+    with pytest.raises(ValueError, match="use a compiled regex") as refusal, assert_no_queries(name):
+        pass
+    regex = eval(str(refusal.value).rsplit("regex: ", 1)[1])
+    assert regex.search(f"INSERT INTO {name} VALUES (1)")
 
 
 def test_touching_refuses_what_the_assertions_refuse():

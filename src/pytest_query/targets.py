@@ -127,10 +127,7 @@ def check_names(names: Iterable[str]) -> None:
             continue
         keyword = name.upper()
         if keyword in _STATEMENTS:
-            raise ValueError(
-                f"{name!r} is a SQL keyword; to match SQL, use matching={keyword!r}, "
-                f"or a compiled regex: {_whole_word(keyword)}"
-            )
+            raise ValueError(f"{name!r} is a SQL keyword; to match SQL, use a compiled regex: {_whole_word(keyword)}")
         models = backends.models_named(name)
         if models:
             tables = " or ".join(sorted({repr(table(model)) for model in models}))
@@ -154,6 +151,7 @@ def checked_table(target: TableTarget) -> Table:
 
 
 def _whole_word(name: str) -> str:
+    name = re.sub(r"^\W+|\W+$", "", name)  # quotes: \b can't match beside one
     return rf"re.compile(r'\b{re.escape(name)}\b')"
 
 
