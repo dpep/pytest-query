@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 (2026-12-21)
+
+- Per-target counts can be keywords, by table name:
+  `assert_only_queries(users=1, orders=2)`.
+
 ## 0.1.0 (2026-12-21)
 
 First release: assertions on the SQL a block runs, for Django and SQLAlchemy.

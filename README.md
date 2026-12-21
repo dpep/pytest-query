@@ -116,8 +116,9 @@ Django names a model's table `app_model`, so `Order` in an app called `shop` is
 `shop_order`. A name that can't be the table you mean, such as a typo or
 `"shop.Order"`, is refused with the fix.
 
-Count with `exactly`, or with `at_least` and `at_most`. Per-target counts go in a
-dict, as an int or a `(min, max)` tuple:
+Count with `exactly`, or with `at_least` and `at_most`. Per-target counts go
+in a dict, or in keywords for table names. A count is an int or a `(min, max)`
+tuple:
 
 ```python
 with assert_queries(Order, "shop_payment"):
@@ -128,6 +129,8 @@ with assert_queries(exactly=4):
     checkout(user)  # every query, like assertNumQueries
 with assert_queries({User: 1, Order: (1, None)}):
     checkout(user)
+with assert_queries(shop_user=1, shop_order=(1, None)):
+    checkout(user)  # the same, by table name
 ```
 
 A target without a count means at least once, in an `only` assertion too. To
