@@ -61,8 +61,8 @@ class Table:
         """Whether one query could match both."""
         return (
             isinstance(other, Table)
-            and self.name == other.name
-            and (self.databases is None or other.databases is None or self.databases == other.databases)
+            and same_table(self.name, other.name)
+            and (self.databases is None or other.databases is None or bool(self.databases & other.databases))
         )
 
 

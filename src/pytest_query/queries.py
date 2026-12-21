@@ -72,6 +72,7 @@ class Queries(Sequence[Query]):
         matches = matcher(pattern)
         return self._narrow(q for q in self._queries if matches(q.sql_without_comments))
 
+    @property
     def n_plus_ones(self) -> list[Queries]:
         """One Queries per N+1: identical reads from one call stack on one
         database, two or more times, within one request or task when made in

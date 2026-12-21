@@ -32,16 +32,40 @@ def test_n_plus_ones_are_per_database_and_run():
     def q(database="default", run=None):
         return Query("SELECT * FROM posts WHERE user_id = 1", database=database, backtrace=("app.py:1 in f",), run=run)
 
-    assert len(Queries([q(), q()]).n_plus_ones()) == 1
-    assert Queries([q(), q("replica")]).n_plus_ones() == []
-    assert Queries([q(run=1), q(run=2)]).n_plus_ones() == []
-    assert Queries([q(run=1), q(run=1)]).n_plus_ones()[0][0].run == 1
+    assert len(Queries([q(), q()]).n_plus_ones) == 1
+    assert Queries([q(), q("replica")]).n_plus_ones == []
+    assert Queries([q(run=1), q(run=2)]).n_plus_ones == []
+    assert Queries([q(run=1), q(run=1)]).n_plus_ones[0][0].run == 1
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (Table("users"), Table("USERS")),
+        (Table("users"), Table("public.users")),
+        (Table("users", frozenset({"default", "replica"})), Table("users", frozenset({"default"}))),
+    ],
+)
+def test_targets_that_one_query_could_match_overlap(a, b):
+    assert a.overlaps(b)
+    assert b.overlaps(a)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (Table("public.users"), Table("audit.users")),
+        (Table("users", frozenset({"replica"})), Table("users", frozenset({"default"}))),
+    ],
+)
+def test_targets_that_no_query_matches_both_of_do_not_overlap(a, b):
+    assert not a.overlaps(b)
 
 
 def test_queries_with_no_call_site_of_yours_can_be_an_n_plus_one():
     # e.g. a generic ListView's template, on a live server's thread
     query = Query("SELECT * FROM posts WHERE user_id = 1")
-    assert len(Queries([query, query]).n_plus_ones()) == 1
+    assert len(Queries([query, query]).n_plus_ones) == 1
 
 
 def test_recursion_shares_a_call_stack():

@@ -342,6 +342,13 @@ def test_refusals():
         assert_queries({"users": -1})
     with pytest.raises(ValueError, match=r"'users' is listed more than once"):
         assert_queries("users", User)
+    with pytest.raises(ValueError, match=r"'public.users' is listed more than once: 'users' matches the same table"):
+        assert_queries({"users": 1, "public.users": 1})
+    message = r"takes no counts: use assert_no_writes\('orders'\), or assert_writes\(\{'orders': 5\}\) to count"
+    with pytest.raises(ValueError, match=message):
+        assert_no_writes({Order: 5})
+    with pytest.raises(ValueError, match=r"assert_no_queries takes no counts"):
+        assert_no_queries({"users": 0})
     with pytest.raises(ValueError, match=r"needs at least one table"):
         assert_only_queries()
     with pytest.raises(ValueError, match=r"list it as a target: assert_only_queries\(\.\.\., re\.compile\('x'\)\)"):

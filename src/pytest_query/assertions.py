@@ -209,6 +209,8 @@ class _QueryAssertion(_Assertion):
 
         for target in targets:
             if isinstance(target, Mapping):
+                if negate:
+                    self._refuse_counts(target)
                 self.dict_given = self.dict_given or bool(target)
                 for t, count in target.items():
                     self._expect(t, self._validate_count(t, count))
@@ -230,10 +232,19 @@ class _QueryAssertion(_Assertion):
         if isinstance(target, str):
             self.names.append(target)
         key = _key(target)
-        listed = any(key == other if is_pattern(key) else key.overlaps(other) for other in self.expected)
-        if listed:
-            raise ValueError(f"{key!r} is listed more than once")
+        for other in self.expected:
+            if key == other if is_pattern(key) else key.overlaps(other):
+                same = "" if repr(key) == repr(other) else f": {other!r} matches the same table"
+                raise ValueError(f"{key!r} is listed more than once{same}")
         self.expected[key] = count
+
+    def _refuse_counts(self, mapping):
+        keys = [_literal(_key(t)) for t in mapping]
+        counts = ", ".join(f"{key}: {count!r}" for key, count in zip(keys, mapping.values(), strict=True))
+        raise ValueError(
+            f"{self.name} takes no counts: use {self.name}({', '.join(keys)}), "
+            f"or {self.name.replace('_no_', '_')}({{{counts}}}) to count"
+        )
 
     def _validate_count(self, target, count):
         if _int(count):
@@ -523,7 +534,7 @@ class _NPlusOneAssertion(_Assertion):
         return [_key(t) for t in targets]
 
     def _check(self, queries):
-        all_groups = queries.n_plus_ones()
+        all_groups = queries.n_plus_ones
         groups = [g for g in all_groups if self._wanted(g)]
 
         if self.negate:
