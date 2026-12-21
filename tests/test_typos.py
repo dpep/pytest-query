@@ -1,11 +1,11 @@
-"""A table name close to a model's table, but not one, is refused as a typo:
-in a negative assertion it would pass forever."""
+"""A str that can't be the table it means is refused: in a negative assertion
+it would pass forever."""
 
 import re
 
 import pytest
 
-from pytest_query import assert_n_plus_one, assert_no_n_plus_one, assert_no_queries, assert_queries
+from pytest_query import Queries, Query, assert_n_plus_one, assert_no_n_plus_one, assert_no_queries, assert_queries
 
 KNOWN = {"store_author", "store_book", "audit.events"}
 
@@ -56,6 +56,29 @@ def test_sql_given_as_a_table_name_is_refused(target):
         assert_no_n_plus_one(on=[target])
 
 
-def test_a_bare_keyword_is_left_alone():
-    with assert_no_queries("SELECT"):  # a table could be named that
+@pytest.mark.parametrize("target", ["INSERT", "select", "Drop"])
+def test_a_statement_keyword_is_refused(target):
+    advice = rf"{target!r} is a SQL keyword; .* matching='{target.upper()}', or a compiled regex"
+    with pytest.raises(ValueError, match=advice), assert_no_queries(target):
         pass
+
+
+def test_a_statement_keyword_that_names_a_models_table_is_allowed(monkeypatch):
+    monkeypatch.setattr("pytest_query.backends.known_tables", lambda: {"audit.update"})
+    with assert_no_queries("update"):
+        pass
+
+
+def test_touching_refuses_what_the_assertions_refuse():
+    queries = Queries([Query("SELECT * FROM store_author")])
+    query = queries[0]
+    for touching in (queries.touching, query.touches):
+        with pytest.raises(ValueError, match="did you mean 'store_author'"):
+            touching("store_authr")
+        with pytest.raises(ValueError, match="can't be a table name"):
+            touching("FROM store_author")
+        with pytest.raises(ValueError, match="is a SQL keyword"):
+            touching("SELECT")
+    assert queries.touching("store_author") == queries
+    with pytest.raises(TypeError, match=r"to match SQL, use matching\(re\.compile\('x'\)\)"):
+        queries.touching(re.compile("x"))

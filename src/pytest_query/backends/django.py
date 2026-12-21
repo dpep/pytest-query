@@ -55,14 +55,26 @@ def several_databases() -> bool | None:
 
 def known_tables() -> set[str]:
     """The models' tables, auto-created ones (an M2M's) included."""
+    return {_db_table(model._meta) for model in _models()}
+
+
+def labelled_model(label: str) -> type | None:
+    """The model with this label, or the one a proxy shares its table with."""
+    for model in _models():
+        if model._meta.label_lower == label.lower():
+            return model._meta.concrete_model
+    return None
+
+
+def _models():
     try:
         from django.apps import apps
         from django.conf import settings
     except ImportError:
-        return set()
+        return []
     if not settings.configured:
-        return set()
-    return {_db_table(model._meta) for model in apps.get_models(include_auto_created=True)}
+        return []
+    return apps.get_models(include_auto_created=True)
 
 
 def _db_table(meta) -> str:

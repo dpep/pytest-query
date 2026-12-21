@@ -8,6 +8,7 @@ from django.db import connection, transaction
 
 import pytest_query
 from pytest_query import (
+    Queries,
     Query,
     assert_n_plus_one,
     assert_no_n_plus_one,
@@ -462,3 +463,25 @@ def test_a_typo_of_a_real_table_is_refused(user):
         pass
     with assert_no_queries("pg_class"):  # close to no table: passes
         list(User.objects.all())
+
+
+@pytest.mark.parametrize("label", ["django_app.Order", "django_app.order"])
+def test_a_models_label_is_refused(label):
+    message = rf"'{label}' is a model's label, not a table name; target the model, Order, or its table, 'orders'"
+    with pytest.raises(ValueError, match=message), assert_no_queries(label):
+        pass
+    with pytest.raises(ValueError, match=message):
+        Queries().touching(label)
+
+
+def test_a_proxys_label_points_to_the_model_it_shares_a_table_with():
+    with (
+        pytest.raises(ValueError, match="target the model, User, or its table, 'users'"),
+        assert_no_queries("django_app.Admin"),
+    ):
+        pass
+
+
+def test_a_schema_qualified_table_is_not_a_label():
+    with assert_no_queries("reporting.orders", "django_app.orders", "django_app.missing"):
+        pass

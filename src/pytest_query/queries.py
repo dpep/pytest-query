@@ -7,7 +7,7 @@ from typing import overload
 
 from .errors import hide_own_errors
 from .query import Query
-from .targets import Pattern, TableTarget, matcher, table
+from .targets import Pattern, TableTarget, checked_table, matcher
 
 __tracebackhide__ = hide_own_errors
 
@@ -63,7 +63,7 @@ class Queries(Sequence[Query]):
 
     def touching(self, target: TableTarget) -> Queries:
         """Queries on a table name or model."""
-        t = table(target)
+        t = checked_table(target)
         return self._narrow(q for q in self._queries if q.touches(t, writes=self._writes))
 
     def matching(self, pattern: Pattern) -> Queries:

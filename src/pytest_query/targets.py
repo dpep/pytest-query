@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeAlias
 
+from . import sql as SQL
 from .errors import hide_own_errors
 
 if TYPE_CHECKING:
@@ -20,6 +21,7 @@ __all__ = [
     "Target",
     "check_names",
     "check_pattern",
+    "checked_table",
     "is_pattern",
     "matcher",
     "same_table",
@@ -66,6 +68,7 @@ class Table:
 
 # in a str target, these mean SQL, which would never match a table name
 _SQL_IN_A_NAME = re.compile(r"[\s(*]")
+_STATEMENTS = SQL.OPERATIONS.keys() | {"ALTER", "CREATE", "DROP", "MERGE", "PRAGMA", "REPLACE", "WITH"}
 
 
 def same_table(a: str, b: str) -> bool:
@@ -101,37 +104,63 @@ def table(target: TableTarget) -> Table:
         resolved = model_table(target)
         if resolved:
             return resolved
-    raise TypeError(f"expected a table name or model, got {target!r}")
+    hint = f"; to match SQL, use matching({target!r})" if is_pattern(target) else ""
+    raise TypeError(f"expected a table name or model, got {target!r}{hint}")
 
 
 def is_pattern(target) -> bool:
     return isinstance(target, re.Pattern)
 
 
-def check_names(names):
-    """A table name close to a model's table, but not one, is a typo, which
-    would pass any count that allows zero. A schema-qualified name, or one
-    close to no model's table, passes: raw tables and other schemas aren't
-    models."""
+def check_names(names: Iterable[str]) -> None:
+    """Refuses a name that can't be the table it means, which would pass any
+    count that allows zero: a statement keyword, a model's label, or a near miss
+    of a model's table. Any other name may be a raw table. Run it once the
+    models are loaded: when a block opens, not when a decorator is built."""
     if not names:
         return
-    from .backends import known_tables
+    from . import backends
 
-    known = known_tables()
+    known = backends.known_tables()
     for name in names:
-        guess = "." not in name and _guess(name, known)
+        if any(same_table(name, k) for k in known):
+            continue
+        keyword = name.upper()
+        if keyword in _STATEMENTS:
+            raise ValueError(
+                f"{name!r} is a SQL keyword; to match SQL, use matching={keyword!r}, "
+                f"or a compiled regex: {_whole_word(keyword)}"
+            )
+        model = backends.labelled_model(name)
+        if model:
+            raise ValueError(
+                f"{name!r} is a model's label, not a table name; "
+                f"target the model, {model.__name__}, or its table, {table(model)!r}"
+            )
+        guess = _guess(name, known)
         if guess:
-            pattern = rf"\b{re.escape(name)}\b"
             raise ValueError(
                 f"{name!r} names no model's table; did you mean {guess!r}? "
-                f"To target it anyway, use a compiled regex: re.compile(r'{pattern}')"
+                f"To target it anyway, use a compiled regex: {_whole_word(name)}"
             )
 
 
-def _guess(name, known) -> str | None:
-    """The known table's bare name that name most likely misspells; None if
-    name is known or close to none."""
-    if any(same_table(name, k) for k in known):
+def checked_table(target: TableTarget) -> Table:
+    """The Table to match now, its name checked."""
+    found = table(target)
+    if isinstance(target, str):
+        check_names([target])
+    return found
+
+
+def _whole_word(name: str) -> str:
+    return rf"re.compile(r'\b{re.escape(name)}\b')"
+
+
+def _guess(name: str, known: Iterable[str]) -> str | None:
+    """The bare table name that name most likely misspells. A schema-qualified
+    name is never a guess: other schemas aren't models."""
+    if "." in name:
         return None
     close = difflib.get_close_matches(name.lower(), {k.rsplit(".", 1)[-1].lower() for k in known}, n=1)
     return close[0] if close else None

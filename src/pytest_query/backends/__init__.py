@@ -29,3 +29,8 @@ def known_tables() -> set[str]:
     """Every table the ORMs' models map to, schema-qualified where the model
     says. Read from the models alone: no database is touched."""
     return django.known_tables() | sqlalchemy.known_tables()
+
+
+def labelled_model(label: str) -> type | None:
+    """The Django model with this label ("shop.Order"), ignoring case."""
+    return django.labelled_model(label)
