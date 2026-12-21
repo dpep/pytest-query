@@ -132,7 +132,7 @@ def ignore_for_run(patterns: Iterable[str]) -> None:
     """Ignores queries matching these patterns from now on, in place of any
     set before."""
     global _ignored_for_run
-    _ignored_for_run = tuple(patterns)
+    _ignored_for_run = tuple(check_pattern(p) for p in patterns)
 
 
 class ignore_queries(Block):

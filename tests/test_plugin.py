@@ -88,6 +88,34 @@ def test_a_bad_marker_pattern_names_the_marker(pytester):
     result.stdout.fnmatch_lines(["*ignore_queries marker*a str or compiled regex*got 5*"])
 
 
+@pytest.mark.parametrize("empty", ["", " ", re.compile("")])
+def test_an_empty_pattern_is_refused(empty):
+    for refused in (lambda: ignore_queries(empty), lambda: assert_queries(matching=empty)):
+        with pytest.raises(ValueError, match="an empty pattern matches every query"):
+            refused()
+
+
+def test_an_empty_marker_or_ini_pattern_is_refused(pytester):
+    pytester.makepyfile("""
+        import pytest
+
+        @pytest.mark.ignore_queries("")
+        def test_marked():
+            pass
+    """)
+    result = pytester.runpytest_subprocess("-p", "no:django")
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*ignore_queries marker: an empty pattern matches every query*"])
+
+    pytester.makepyprojecttoml("""
+        [tool.pytest.ini_options]
+        ignore_queries = [""]
+    """)
+    result = pytester.runpytest_subprocess("-p", "no:django")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["ERROR: ignore_queries option: an empty pattern matches every query"])
+
+
 def test_ini_ignores_for_the_run_and_the_marker_for_a_test(pytester):
     pytester.makeini("""
         [pytest]

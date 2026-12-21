@@ -17,7 +17,10 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "ignore_queries(*patterns): don't count queries containing a str or matching a regex"
     )
-    capture.ignore_for_run(config.getini("ignore_queries"))
+    try:
+        capture.ignore_for_run(config.getini("ignore_queries"))
+    except ValueError as error:
+        raise pytest.UsageError(f"ignore_queries option: {error}") from None
 
 
 @pytest.fixture(autouse=True)
@@ -25,7 +28,7 @@ def _pytest_query_ignore(request):
     patterns = [p for marker in request.node.iter_markers("ignore_queries") for p in marker.args]
     try:
         ignored = capture.ignore_queries(*patterns)
-    except TypeError as error:
-        raise TypeError(f"ignore_queries marker: {error}") from None
+    except (TypeError, ValueError) as error:
+        raise type(error)(f"ignore_queries marker: {error}") from None
     with ignored:
         yield

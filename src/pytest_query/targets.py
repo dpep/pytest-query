@@ -175,4 +175,7 @@ def matcher(pattern: Pattern) -> Callable[[str], bool]:
 def check_pattern(pattern: Pattern) -> Pattern:
     """Raises now on a bad pattern, not when the block runs."""
     matcher(pattern)
+    text = pattern.pattern if isinstance(pattern, re.Pattern) else pattern
+    if not text.strip():
+        raise ValueError("an empty pattern matches every query")
     return pattern
