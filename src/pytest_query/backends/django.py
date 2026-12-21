@@ -58,12 +58,14 @@ def known_tables() -> set[str]:
     return {_db_table(model._meta) for model in _models()}
 
 
-def labelled_model(label: str) -> type | None:
-    """The model with this label, or the one a proxy shares its table with."""
-    for model in _models():
-        if model._meta.label_lower == label.lower():
-            return model._meta.concrete_model
-    return None
+def models_named(name: str) -> list[type]:
+    """The models with this class name, or this label ignoring case, as Django
+    does. A proxy counts as the model it shares its table with."""
+    return [
+        model._meta.concrete_model
+        for model in _models()
+        if model.__name__ == name or model._meta.label_lower == name.lower()
+    ]
 
 
 def _models():

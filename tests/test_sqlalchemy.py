@@ -2,7 +2,7 @@ import asyncio
 import re
 
 import pytest
-from sqlalchemy import ForeignKey, String, create_engine, event, select, text, update
+from sqlalchemy import ForeignKey, Integer, String, create_engine, event, select, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, selectinload
 from sqlalchemy.pool import StaticPool
 
@@ -96,6 +96,33 @@ def test_savepoints_are_ignored(session):
 def test_single_table_inheritance_is_refused():
     with pytest.raises(ValueError, match=r"Editor shares the 'authors' table with Author"):
         assert_queries(Editor)
+
+
+class Invoice(Base):
+    __tablename__ = "billing_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+
+class CreditNote(Invoice):  # single-table inheritance
+    pass
+
+
+@pytest.mark.parametrize("name", ["Invoice", "CreditNote"])
+def test_a_mapped_class_name_is_refused(name):
+    message = rf"'{name}' names a model, not a table; target the model, Invoice, or its table, 'billing_documents'"
+    with pytest.raises(ValueError, match=message), assert_no_queries(name):
+        pass
+
+
+def test_a_name_two_mapped_classes_share_points_to_both_tables():
+    for prefix in ("a", "b"):
+        base = type("Base", (DeclarativeBase,), {})
+        type("Shipment", (base,), {"__tablename__": f"{prefix}_boxes", "id": mapped_column(Integer, primary_key=True)})
+    with (
+        pytest.raises(ValueError, match="target the model, Shipment, or its table, 'a_boxes' or 'b_boxes'"),
+        assert_no_queries("Shipment"),
+    ):
+        pass
 
 
 def test_matching(session):

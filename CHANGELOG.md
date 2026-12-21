@@ -23,7 +23,7 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
   Django's async ORM and views or SQLAlchemy's asyncio, show the line that
   awaited them.
 - A name that can't be a table is refused, with the fix: a typo of a model's
-  table, a model's label, or SQL.
+  table, a model's class name or label, or SQL.
 - `ignore_queries` leaves queries out: the ini option for the run, the marker for
   a test, and the context manager or decorator for a block or function. A str is
   text the SQL contains and a compiled regex is searched, as in `matching=`. A

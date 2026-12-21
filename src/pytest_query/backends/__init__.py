@@ -31,6 +31,6 @@ def known_tables() -> set[str]:
     return django.known_tables() | sqlalchemy.known_tables()
 
 
-def labelled_model(label: str) -> type | None:
-    """The Django model with this label ("shop.Order"), ignoring case."""
-    return django.labelled_model(label)
+def models_named(name: str) -> list[type]:
+    """The models with this class name, or Django label ("shop.Order")."""
+    return django.models_named(name) + sqlalchemy.models_named(name)

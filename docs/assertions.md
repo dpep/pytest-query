@@ -50,7 +50,9 @@ A query touches every table it names, so a join counts for both tables. A bare
 name matches any schema's table: `"shop_user"` matches `public.shop_user`, and
 the reverse. Two different schemas never match. Table names match ignoring
 case, as unquoted SQL names do. Two targets that match the same table, such as
-`"shop_user"` and `"public.shop_user"`, are refused: list it once.
+`"shop_user"` and `"public.shop_user"`, are refused: list it once. For two
+models whose tables share a name in different schemas, such as `users` and
+`audit.users`, list the one with the bare name, which matches both.
 
 A model target needs its own table. An abstract model raises, and so do a
 Django proxy model and a SQLAlchemy single-table-inheritance subclass: they
@@ -234,10 +236,11 @@ A name close to one of your models' tables, but not one of them, is a typo:
 ValueError: 'shop_usr' names no model's table; did you mean 'shop_user'? To target it anyway, use a compiled regex: re.compile(r'\bshop_usr\b')
 ```
 
-A model's label is Django's name for the model, not for its table:
+A model's class name, in its exact case, or its Django label isn't its table's
+name:
 
 ```
-ValueError: 'shop.Order' is a model's label, not a table name; target the model, Order, or its table, 'shop_order'
+ValueError: 'shop.Order' names a model, not a table; target the model, Order, or its table, 'shop_order'
 ```
 
 A statement keyword is SQL, and so is a str with whitespace, `(` or `*` in it,

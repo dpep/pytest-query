@@ -25,11 +25,27 @@ def install() -> bool:
 
 def known_tables() -> set[str]:
     """The tables of every mapped registry."""
+    return {table.fullname for registry in _registries() for table in registry.metadata.tables.values()}
+
+
+def models_named(name: str) -> list[type]:
+    """The mapped classes with this name. A single-table-inheritance subclass
+    counts as the class it shares its table with."""
+    found = []
+    for mapper in (m for registry in _registries() for m in registry.mappers):
+        if mapper.class_.__name__ == name:
+            while mapper.inherits is not None and mapper.local_table is mapper.inherits.local_table:
+                mapper = mapper.inherits
+            found.append(mapper.class_)
+    return found
+
+
+def _registries():
     try:
         from sqlalchemy.orm.mapper import _all_registries  # what clear_mappers() reads
     except ImportError:
-        return set()
-    return {table.fullname for registry in _all_registries() for table in registry.metadata.tables.values()}
+        return ()
+    return _all_registries()
 
 
 def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):

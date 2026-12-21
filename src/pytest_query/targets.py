@@ -114,7 +114,7 @@ def is_pattern(target) -> bool:
 
 def check_names(names: Iterable[str]) -> None:
     """Refuses a name that can't be the table it means, which would pass any
-    count that allows zero: a statement keyword, a model's label, or a near miss
+    count that allows zero: a statement keyword, a model's name, or a near miss
     of a model's table. Any other name may be a raw table. Run it once the
     models are loaded: when a block opens, not when a decorator is built."""
     if not names:
@@ -131,11 +131,11 @@ def check_names(names: Iterable[str]) -> None:
                 f"{name!r} is a SQL keyword; to match SQL, use matching={keyword!r}, "
                 f"or a compiled regex: {_whole_word(keyword)}"
             )
-        model = backends.labelled_model(name)
-        if model:
+        models = backends.models_named(name)
+        if models:
+            tables = " or ".join(sorted({repr(table(model)) for model in models}))
             raise ValueError(
-                f"{name!r} is a model's label, not a table name; "
-                f"target the model, {model.__name__}, or its table, {table(model)!r}"
+                f"{name!r} names a model, not a table; target the model, {models[0].__name__}, or its table, {tables}"
             )
         guess = _guess(name, known)
         if guess:
