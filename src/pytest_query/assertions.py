@@ -9,6 +9,7 @@ once").
 from __future__ import annotations
 
 import copy
+import difflib
 import inspect
 import re
 from collections import Counter
@@ -39,6 +40,9 @@ Count: TypeAlias = "int | tuple[int | None, int | None]"
 #: Targets, or a dict of target => count.
 Targets: TypeAlias = "Target | Mapping[Any, Count]"
 
+#: What a misspelled keyword may have meant.
+_OPTIONS = ("exactly", "at_least", "at_most", "matching")
+
 __tracebackhide__ = hide_own_errors
 
 
@@ -51,21 +55,24 @@ def assert_queries(
     at_least: int | None = None,
     at_most: int | None = None,
     matching: Pattern | None = None,
+    **tables: Count,
 ) -> _QueryAssertion:
     """The block queries the database, or each target at least once.
 
     A target is a table name, a model, or a compiled regex searched in the
     SQL. Count the whole block or a single target with exactly, or with
-    at_least and at_most, alone or together. Per-target counts go in a dict::
+    at_least and at_most, alone or together. Per-target counts go in keywords
+    for tables, or in a dict for any target::
 
         with assert_queries(): ...
         with assert_queries("users", Order): ...
         with assert_queries(Order, exactly=2): ...
         with assert_queries(at_most=5): ...
-        with assert_queries({"users": 1, Order: (1, 3)}): ...
+        with assert_queries(users=1, orders=(1, 3)): ...
+        with assert_queries({User: 1, Order: (1, 3)}): ...
     """
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_queries", targets, count=count, matching=matching)
+    return _QueryAssertion("assert_queries", targets, tables, count=count, matching=matching)
 
 
 def assert_no_queries(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
@@ -79,13 +86,14 @@ def assert_only_queries(
     at_least: int | None = None,
     at_most: int | None = None,
     matching: Pattern | None = None,
+    **tables: Count,
 ) -> _QueryAssertion:
     """Like assert_queries, and every query is on a listed table or matches
     a listed pattern. Give a table a (0, None) count to allow it without
     requiring it."""
     _refuse_matching("assert_only_queries", matching)
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_only_queries", targets, count=count, only=True)
+    return _QueryAssertion("assert_only_queries", targets, tables, count=count, only=True)
 
 
 def assert_writes(
@@ -94,11 +102,12 @@ def assert_writes(
     at_least: int | None = None,
     at_most: int | None = None,
     matching: Pattern | None = None,
+    **tables: Count,
 ) -> _QueryAssertion:
     """Like assert_queries, counting only inserts, updates and deletes. A table
     target counts only statements that write it."""
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_writes", targets, count=count, writes=True, matching=matching)
+    return _QueryAssertion("assert_writes", targets, tables, count=count, writes=True, matching=matching)
 
 
 def assert_no_writes(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
@@ -112,13 +121,14 @@ def assert_only_writes(
     at_least: int | None = None,
     at_most: int | None = None,
     matching: Pattern | None = None,
+    **tables: Count,
 ) -> _QueryAssertion:
     """Like assert_writes, and every write is to a listed table or matches a
     listed pattern. Reads are ignored, those inside a write included. Give a
     table a (0, None) count to allow it without requiring it."""
     _refuse_matching("assert_only_writes", matching)
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_only_writes", targets, count=count, only=True, writes=True)
+    return _QueryAssertion("assert_only_writes", targets, tables, count=count, only=True, writes=True)
 
 
 def assert_n_plus_one(
@@ -152,6 +162,19 @@ def _refuse_bare_decorator(name, targets):
     for target in targets:
         if inspect.isroutine(target) or isinstance(target, (classmethod, staticmethod)):
             raise TypeError(f"{name} decorates a function with parentheses: @{name}()")
+
+
+def _counts(name, tables):
+    """The table=count keywords. Refuses a misspelled option: as a table, a
+    count of 0 would always pass."""
+    for keyword, count in tables.items():
+        option = difflib.get_close_matches(keyword, _OPTIONS, n=1, cutoff=0.8)
+        if option:
+            raise TypeError(
+                f"{name} has no option {keyword!r}; did you mean {option[0]}=? "
+                f"To count a table of that name, use a dict: {name}({{{keyword!r}: {count!r}}})"
+            )
+    return tables
 
 
 def _refuse_matching(name, matching):
@@ -258,7 +281,7 @@ def _lines(*parts: str) -> str:
 
 
 class _QueryAssertion(_Assertion):
-    def __init__(self, name, targets, count=None, negate=False, only=False, writes=False, matching=None):
+    def __init__(self, name, targets, tables=None, count=None, negate=False, only=False, writes=False, matching=None):
         _refuse_bare_decorator(name, targets)
         self.name = name
         self.negate = negate
@@ -270,7 +293,7 @@ class _QueryAssertion(_Assertion):
         self.dict_given = False
         self.names = []
 
-        for target in targets:
+        for target in (*targets, _counts(name, tables)) if tables else targets:
             if isinstance(target, Mapping):
                 if negate:
                     self._refuse_counts(target)

@@ -89,6 +89,17 @@ with assert_queries(User, {Payment: 1}):
     checkout(user)  # a bare target means "at least once"
 ```
 
+Tables can be keywords instead:
+
+```python
+with assert_only_queries(shop_user=1, shop_order=2, shop_payment=1):
+    checkout(user)
+```
+
+A keyword is a table name, never a model's: `Order=2` is refused, so use
+`{Order: 2}`. Use a dict too for a name with a schema, or one that's also an
+option, such as `matching`.
+
 Counts are per table, not per statement. A join counts once for each table it
 touches, so per-table counts can add up to more than the queries made. Pin the
 total with a count that has no target:

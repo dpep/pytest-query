@@ -568,6 +568,14 @@ def test_a_models_label_or_class_name_is_refused(label, monkeypatch):
         Queries().touching(label)
 
 
+def test_a_class_name_as_a_keyword_is_refused():
+    with (
+        pytest.raises(ValueError, match="'Order' names a model, not a table; target the model, Order, or its table"),
+        assert_queries(Order=1),
+    ):
+        pass
+
+
 def test_a_proxys_label_points_to_the_model_it_shares_a_table_with():
     with (
         pytest.raises(ValueError, match="target the model, User, or its table, 'users'"),
