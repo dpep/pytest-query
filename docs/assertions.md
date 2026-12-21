@@ -28,7 +28,8 @@ with assert_queries(re.compile(r"COUNT\(")):
 ```
 
 Django names a model's table `app_model`, so `Order` in an app called `shop` is
-`shop_order`. For SQLAlchemy, `Model.__table__` works as a target too.
+`shop_order`. For a many-to-many table, target its through model, such as
+`Post.tags.through`. For SQLAlchemy, `Model.__table__` works as a target too.
 
 With several targets, `assert_queries` needs each of them and
 `assert_no_queries` needs none of them:
@@ -42,7 +43,8 @@ with assert_no_queries(Post, Refund):
 
 A query touches every table it names, so a join counts for both tables. A bare
 name matches any schema's table: `"shop_user"` matches `public.shop_user`, and
-the reverse. Two different schemas never match.
+the reverse. Two different schemas never match. Table names match ignoring
+case, as unquoted SQL names do.
 
 A model target needs its own table. An abstract model raises, and so do a
 Django proxy model and a SQLAlchemy single-table-inheritance subclass: they
@@ -129,7 +131,9 @@ with assert_only_queries({User: 1, Order: 2, Payment: 1}):
 ```
 
 It takes the same targets and counts as `assert_queries`, and you can mix bare
-targets with a dict. To allow a table without requiring it, give it
+targets with a dict. A bare target means at least once, so seed rows for every
+table you list: `prefetch_related("posts__comments")` never queries comments
+when there are no posts. To allow a table without requiring it, give it
 `(0, None)`. A compiled regex allows the queries it matches, whatever they
 touch.
 
@@ -206,6 +210,10 @@ with assert_writes(Order, matching=re.compile(r"^INSERT"), exactly=1):
 A str is a table name as a target, and a substring of the SQL in `matching=`.
 Patterns skip SQL comments, so a query-log tag can't satisfy one.
 
+A pattern that matches nothing passes a negative assertion, such as
+`assert_no_queries`, so a typo in it goes unnoticed. Try it in the positive
+form first.
+
 
 ## Typos
 
@@ -217,11 +225,10 @@ ValueError: 'shop_usr' names no model's table; did you mean 'shop_user'? To targ
 ```
 
 The check reads your models, never the database: Django's models (an M2M's
-table included) and SQLAlchemy's mapped tables. Names compare ignoring case, as
-unquoted SQL names do. A name close to no model's table passes, and so does a
-schema-qualified one (`reporting.orders`). A raw table close to a model's
-table, such as a temporary `shop_users` beside the `shop_user` model, needs the
-regex.
+table included) and SQLAlchemy's mapped tables. A name close to no model's
+table passes, and so does a schema-qualified one (`reporting.orders`). A raw
+table close to a model's table, such as a temporary `shop_users` beside the
+`shop_user` model, needs the regex.
 
 A str with whitespace, `(` or `*` in it, such as `"COUNT(*)"`, is SQL rather
 than a table name, and is refused the same way.
@@ -246,8 +253,8 @@ Every assertion is a decorator, on a function, a coroutine function, a
 generator or an async generator, a yield fixture, or above `@classmethod` and
 `@staticmethod`. Each call is its own block, checked when the call returns; a
 generator's block is checked when it finishes. The check runs after your
-function has returned, so the failure's traceback has no line of yours; the
-listing's `from` lines say where each query ran.
+function has returned, so a decorated test's failure has no line of yours in
+its traceback; the listing's `from` lines say where each query ran.
 
 ```python
 class TestCheckout:
@@ -259,5 +266,20 @@ class TestCheckout:
 @pytest.fixture
 @assert_no_writes()
 def loaded_user(user):
-    yield User.objects.get(pk=user.pk)
+    return User.objects.get(pk=user.pk)
+```
+
+On a fixture, the assertion goes under `@pytest.fixture`; above it, pytest
+doesn't find the fixture.
+
+A decorated yield fixture's block stays open until teardown, so it counts the
+test body too, and a failure shows as a teardown error. To guard only the
+setup, use `with` around those lines:
+
+```python
+@pytest.fixture
+def loaded_user(user):
+    with assert_no_writes():
+        loaded = User.objects.get(pk=user.pk)
+    yield loaded
 ```

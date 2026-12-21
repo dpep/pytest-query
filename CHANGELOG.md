@@ -17,11 +17,11 @@ First release: a Python port of rspec-query for Django and SQLAlchemy.
 - Every assertion is a context manager and a decorator, on functions, coroutine
   functions, generators, async generators, yield fixtures, classmethods and
   staticmethods.
-- Failures list every query with its params, tables, database and call site,
-  and the traceback shows none of pytest-query's frames; `--full-trace` shows
-  them. Async
-  queries, from Django's async ORM and views or SQLAlchemy's asyncio, show the
-  line that awaited them.
+- Failures list every query with its params, tables, database and call site; an
+  N+1's lists each repeated query and its call stack. The traceback shows none
+  of pytest-query's frames; `--full-trace` shows them. Async queries, from
+  Django's async ORM and views or SQLAlchemy's asyncio, show the line that
+  awaited them.
 - A table name that looks like a typo of a model's table, or like SQL, is
   refused, with the fix.
 - Queries to ignore: the `query_ignore` ini option for the run, the

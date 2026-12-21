@@ -78,8 +78,9 @@ with assert_no_n_plus_one(exclude=re.compile(r"\bOFFSET\b")):
 
 ## Pinning a known N+1
 
-`assert_n_plus_one` says a block has an N+1. Pin one you haven't fixed yet, and
-the test tells you when it's gone:
+`assert_n_plus_one` says a block has an N+1. `on=` is optional:
+`assert_n_plus_one()` alone says that some N+1 exists. Pin one you haven't fixed
+yet, and the test tells you when it's gone:
 
 ```python
 with assert_n_plus_one(on=Post):

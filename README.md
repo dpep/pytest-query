@@ -21,9 +21,9 @@ with assert_no_n_plus_one():
 ```
 
 Each assertion records its block's queries, reads the tables from the SQL, and
-on failure lists every query with its params, tables and call site. There's
-nothing to set up. It works under pytest and `unittest`, with any database
-Django or SQLAlchemy supports. Coming from another library? Here's
+on failure lists the queries, each with the line of your code that ran it.
+There's nothing to set up. It works under pytest and `unittest`, with any
+database Django or SQLAlchemy supports. Coming from another library? Here's
 [how it compares](docs/comparison.md).
 
 A Python port of [rspec-query](https://github.com/dpep/rspec-query). The SQL
@@ -68,9 +68,14 @@ def test_loading_posts(db, user):
     list(user.posts.all())
 ```
 
+The Django examples assume [pytest-django](https://pytest-django.readthedocs.io),
+which provides `db` and `client`, with `DJANGO_SETTINGS_MODULE` set. The other
+fixtures, such as `user`, are your own.
+
 A target is a model or a table name. Django names a model's table
 `app_model`, so `Order` in an app called `shop` is `shop_order`. Targeting the
-model saves remembering that.
+model saves remembering that. A table name that looks like a typo of a model's
+table is refused, with a suggestion.
 
 
 ## Good to know
@@ -147,6 +152,10 @@ with assert_no_writes(User):
 `assert_only_queries` counts it. To allow a table without requiring it, give it
 `(0, None)`.
 
+`assert_writes` ignores writes to other tables. To forbid them, add
+`assert_no_writes(Other)`, or check
+[`capture_queries`' `writes.tables`](docs/assertions.md#assert_writes).
+
 
 ## assert_no_n_plus_one
 
@@ -165,9 +174,10 @@ with assert_n_plus_one(on=Post):
         list(user.posts.all())
 ```
 
-Targets go in `on=`, and `exclude=` leaves some out, so you can allow a known
-N+1 and guard the rest. A pagination loop of three pages or more repeats its
-`OFFSET` query, so it's flagged too; leave it out with `exclude=` or a pattern.
+Targets go in `on=`, which is optional: `assert_n_plus_one()` alone says that
+some N+1 exists. `exclude=` leaves targets out, so you can allow a known N+1 and
+guard the rest. A pagination loop of three pages or more repeats its `OFFSET`
+query, so it's flagged too; leave it out with `exclude=` or a pattern.
 The [N+1 guide](docs/n-plus-one.md) has the exact rule and the edge cases.
 
 
@@ -247,9 +257,10 @@ apart when finding N+1s, but a FastAPI one isn't, so put one request in each
 
 ## Failure messages
 
-Every failure lists all the queries the block made, marking the ones behind
-the failure with `*`. With several targets or `assert_only_queries`, a
-per-target summary comes first.
+A failure lists all the queries the block made, marking the ones behind the
+failure with `*`. `assert_only_queries`, and `assert_queries` or
+`assert_writes` with several targets, put a per-target summary first.
+`assert_no_n_plus_one` lists only [the repeated queries](docs/n-plus-one.md).
 
 ```python
 with assert_only_queries({User: 1, Order: 1}):
@@ -273,28 +284,37 @@ expected block to only query 'shop_user' exactly 1 time and 'shop_order' exactly
 
 Each entry shows the SQL on one line, its params (psycopg's number wrappers as
 plain numbers), the tables it touched, and the nearest line of your code that
-ran it, relative to the project root. The
-traceback stops at your line; `--full-trace` shows the library's frames too. In
-a project with more than one database, the tables end with the query's
-database, as in `(audits @replica)`. A query from another thread ends with
-`(other thread)`.
+ran it, relative to the project root. In a project with more than one database,
+the tables end with the query's database, as in `(audits @replica)`. A query
+from another thread ends with `(other thread)`.
+
+The traceback leaves out pytest-query's own frames, so a `with` block's ends at
+your `with` line. `--full-trace` shows them.
 
 
 ## Ignored queries
 
 Transactions never count. To ignore app noise as well, give patterns, checked
-against the SQL with its comments, so they can match a query-log tag. As
-everywhere in pytest-query, a str is text the SQL contains, and a compiled
-regex is searched.
+against the SQL with its comments, so they can match a query-log tag. As in
+`matching=`, a str is text the SQL contains, and a compiled regex is searched.
+Ignored queries are left out of `capture_queries` and snapshots too.
 
-For the whole run, list strs in the `query_ignore` ini option, one per line:
+For the whole run, list strs in the `query_ignore` option, in `pytest.ini` or
+`pyproject.toml`. The second one here ignores every query tagged with a
+`/* healthcheck */` comment:
 
 ```ini
 # pytest.ini
 [pytest]
 query_ignore =
-    pg_try_advisory_lock
     FROM "waffle_flag"
+    /* healthcheck */
+```
+
+```toml
+# pyproject.toml
+[tool.pytest.ini_options]
+query_ignore = ['FROM "waffle_flag"', "/* healthcheck */"]
 ```
 
 For one test, use the marker, and for one block, `ignoring()`. Each takes strs

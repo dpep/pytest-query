@@ -15,6 +15,8 @@ assert queries[-1].sql.startswith("UPDATE")
 assert queries[0].source == "shop/checkout.py:5 in checkout"
 ```
 
+[Ignored queries](../README.md#ignored-queries) are left out.
+
 `Queries` is a sequence of `Query`, and its narrowing methods return another
 `Queries`, so they chain.
 
