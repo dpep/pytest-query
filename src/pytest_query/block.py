@@ -30,6 +30,8 @@ class Block:
         recursive calls' queries, and other threads'."""
         if isinstance(func, (classmethod, staticmethod)):
             return cast("_F", type(func)(self(func.__func__)))
+        if isinstance(func, type):
+            raise TypeError(f"decorate its methods instead of the class {func.__name__}")
         return _decorate(self, func)
 
     def __enter__(self) -> Any:

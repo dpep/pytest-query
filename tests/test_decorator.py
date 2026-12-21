@@ -7,6 +7,7 @@ import inspect
 import pytest
 from sqlalchemy import create_engine, text
 
+import pytest_query
 from pytest_query import assert_no_queries, assert_queries
 
 pytest_plugins = ["pytester"]
@@ -73,10 +74,27 @@ def test_decorates_a_classmethod_or_staticmethod(conn):
             method()
 
 
+def test_a_decorator_without_parentheses_is_refused():
+    def func():
+        pass
+
+    for assertion in (pytest_query.assert_no_writes, pytest_query.assert_no_n_plus_one, pytest_query.assert_queries):
+        message = rf"{assertion.__name__} decorates a function with parentheses: @{assertion.__name__}\(\)"
+        for bare in (func, staticmethod(func)):
+            with pytest.raises(TypeError, match=message):
+                assertion(bare)
+
+
+def test_a_class_is_refused():
+    # wrapped in a function, a test class would never be collected
+    with pytest.raises(TypeError, match="decorate its methods instead of the class TestThings"):
+        assert_no_queries()(type("TestThings", (), {}))
+
+
 TRACEBACK_TEST = """
 import pytest
 from sqlalchemy import create_engine, text
-from pytest_query import assert_no_queries, assert_queries
+from pytest_query import assert_no_queries, assert_queries, capture_queries, ignore_queries
 
 def query():
     with create_engine("sqlite://").connect() as conn:
@@ -92,13 +110,26 @@ def test_decorated():
 
 def test_refused():
     assert_queries(at_least=-1)
+
+def test_a_bad_pattern_to_ignore():
+    ignore_queries(5)
+
+def test_no_orm(monkeypatch):
+    monkeypatch.setattr("pytest_query.capture._installed", False)
+    monkeypatch.setattr("pytest_query.backends.install", lambda: False)
+    with capture_queries():
+        pass
+
+@pytest.mark.ignore_queries(5)
+def test_a_bad_marker():
+    pass
 """
 
 
 def test_tracebacks_end_at_the_callers_line(pytester):
     pytester.makepyfile(TRACEBACK_TEST)
     result = pytester.runpytest("-p", "no:cacheprovider", "-p", "no:django")
-    result.assert_outcomes(failed=3)
+    result.assert_outcomes(failed=5, errors=1)
     shown = result.stdout.str()
     assert "pytest_query/" not in shown
     assert "contextlib" not in shown  # a decorator's wrapper is ours on every Python

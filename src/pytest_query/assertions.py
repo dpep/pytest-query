@@ -8,6 +8,7 @@ once").
 
 from __future__ import annotations
 
+import inspect
 import re
 from collections import Counter
 from collections.abc import Collection, Mapping
@@ -144,6 +145,14 @@ def assert_no_n_plus_one(
 # --- shared --------------------------------------------------------------
 
 
+def _refuse_bare_decorator(name, targets):
+    """@assert_no_writes passes the function as a target, and leaves an
+    assertion that never runs in its place."""
+    for target in targets:
+        if inspect.isroutine(target) or isinstance(target, (classmethod, staticmethod)):
+            raise TypeError(f"{name} decorates a function with parentheses: @{name}()")
+
+
 def _refuse_matching(name, matching):
     """Narrowed, "only" would let through whatever doesn't match."""
     if matching is not None:
@@ -228,12 +237,25 @@ class _Assertion(Block):
     def _check(self, queries: Queries) -> str | None:
         raise NotImplementedError
 
+    def _ignored(self) -> str:
+        """What a count that came up short may be missing."""
+        ignored = self._capture.ignored
+        if not ignored:
+            return ""
+        (pattern, n), *rest = ignored.items()
+        return ", ".join([f"{F.pluralize(n, 'query')} ignored by {pattern}", *(f"{n} by {p}" for p, n in rest)])
+
+
+def _lines(*parts: str) -> str:
+    return "\n".join(part for part in parts if part)
+
 
 # --- query / only / writes -----------------------------------------------
 
 
 class _QueryAssertion(_Assertion):
     def __init__(self, name, targets, count=None, negate=False, only=False, writes=False, matching=None):
+        _refuse_bare_decorator(name, targets)
         self.name = name
         self.negate = negate
         self.only = only
@@ -251,6 +273,10 @@ class _QueryAssertion(_Assertion):
                 self.dict_given = self.dict_given or bool(target)
                 for t, wanted in target.items():
                     self._expect(t, self._validate_count(t, wanted))
+            elif _int(target) and not negate:
+                raise TypeError(
+                    f"expected a table name or model, got {target!r}; to count queries, use exactly={target!r}"
+                )
             else:
                 self._expect(target, None)
 
@@ -294,13 +320,13 @@ class _QueryAssertion(_Assertion):
 
     def _set_count(self, count):
         if self.dict_given or len(self.expected) > 1:
-            lo, hi = count
-            written = repr(lo) if lo == hi else repr(count)
-            example = ", ".join(f"{_literal(k)}: {written}" for k in self.expected)
-            raise ValueError(
-                f"a count applies to one target; put per-target counts in a dict instead, e.g. "
-                f"{self.name}({{{example}}})"
-            )
+            queries, total = ("writes", "assert_writes") if self.writes else ("queries", "assert_queries")
+            hint = f"to count the block's {queries} in total, add {total}({_arguments(count)})"
+            if not self.dict_given:
+                each = count[0] if count[0] == count[1] else count
+                example = ", ".join(f"{_literal(k)}: {each!r}" for k in self.expected)
+                hint += f"; to count each target, use a dict: {self.name}({{{example}}})"
+            raise ValueError(f"a count applies to one target; {hint}")
         if self.expected:
             self.expected[next(iter(self.expected))] = count
         else:
@@ -324,7 +350,7 @@ class _QueryAssertion(_Assertion):
             self.marked = list(self.scope)
             if _satisfied(self.total, len(self.scope)):
                 return None
-            return self._failure()
+            return self._failure(too_few=_too_few(self.total, len(self.scope)))
 
         self.actual = {key: len(self._hits(key)) for key in self.expected}
         self.failing = [key for key, count in self.expected.items() if not _satisfied(count, self.actual[key])]
@@ -336,7 +362,7 @@ class _QueryAssertion(_Assertion):
         ]
         if not self.failing and not self.unlisted:
             return None
-        return self._failure()
+        return self._failure(too_few=any(_too_few(self.expected[key], self.actual[key]) for key in self.failing))
 
     def _negative(self):
         if self.expected:
@@ -377,13 +403,15 @@ class _QueryAssertion(_Assertion):
 
     # --- messages ----------------------------------------------------
 
-    def _failure(self):
+    def _failure(self, too_few):
         head = f"expected block to {self._verb()} {self._object('and')}"
         if not self.all:
-            return f"{head}, but no queries were made"
-        if self.only or len(self.expected) > 1:
-            return f"{head}\n{self._summary()}\n{self._listing()}"
-        return f"{head}, but {self._observed()}\n{self._listing()}"
+            head += ", but no queries were made"
+        elif self.only or len(self.expected) > 1:
+            head += f"\n{self._summary()}"
+        else:
+            head += f", but {self._observed()}"
+        return _lines(head, self._ignored() if too_few else "", self._listing())
 
     def _summary(self):
         lines = []
@@ -462,8 +490,23 @@ class _QueryAssertion(_Assertion):
 
 
 def _satisfied(count, actual) -> bool:
-    lo, hi = count or (1, None)
-    return actual >= lo and (hi is None or actual <= hi)
+    _, hi = count or (1, None)
+    return not _too_few(count, actual) and (hi is None or actual <= hi)
+
+
+def _too_few(count, actual) -> bool:
+    lo, _ = count or (1, None)
+    return actual < lo
+
+
+def _arguments(count) -> str:
+    """A (min, max) count as written in a call."""
+    lo, hi = count
+    if lo == hi:
+        return f"exactly={lo}"
+    if hi is None:
+        return f"at_least={lo}"
+    return f"at_least={lo}, at_most={hi}" if lo else f"at_most={hi}"
 
 
 def _label(key):
@@ -487,6 +530,7 @@ def _phrase(count) -> str:
 
 class _NPlusOneAssertion(_Assertion):
     def __init__(self, name, targets, exclude, matching, negate):
+        _refuse_bare_decorator(name, targets)
         self.name = name
         self.negate = negate
         if exclude is None:
@@ -513,11 +557,11 @@ class _NPlusOneAssertion(_Assertion):
             return None
         head = f"expected block to {self._description()}"
         if not queries:
-            return f"{head}, but no queries were made"
+            return _lines(f"{head}, but no queries were made", self._ignored())
         if not all_groups:
             fixed = "The N+1 looks fixed: assert_no_n_plus_one would keep it that way"
-            return f"{head}, but {self._no_repeats(queries)}\n{fixed}\n{F.listing(queries)}"
-        return f"{head}, but found {len(all_groups)} elsewhere:\n{_groups(all_groups)}"
+            return _lines(f"{head}, but {self._no_repeats(queries)}", self._ignored(), fixed, F.listing(queries))
+        return _lines(f"{head}, but found {len(all_groups)} elsewhere:", _groups(all_groups), self._ignored())
 
     def _wanted(self, group) -> bool:
         if self.targets and not self._touches(group, self.targets):

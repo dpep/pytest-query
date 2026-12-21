@@ -4,6 +4,9 @@ option) or for one test (the ``ignore_queries`` marker)."""
 import pytest
 
 from . import capture
+from .errors import hide_own_errors
+
+__tracebackhide__ = hide_own_errors
 
 
 def pytest_addoption(parser):

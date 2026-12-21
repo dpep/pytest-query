@@ -14,17 +14,21 @@ import site
 import sys
 import sysconfig
 import threading
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
 from . import sql as SQL
 from .block import Block
+from .errors import hide_own_errors
 from .queries import Queries
 from .query import Query
 from .targets import Pattern, check_pattern, matcher
 
 __all__ = ["begin_run", "capture_queries", "end_run", "ignore_for_run", "ignore_queries", "record", "run"]
+
+__tracebackhide__ = hide_own_errors
 
 # Queries that don't count: transactions (BEGIN, COMMIT, ROLLBACK and
 # savepoints) never do, nor any matching these patterns, for the whole run or in
@@ -67,6 +71,7 @@ class capture_queries:
     def __enter__(self) -> Queries:
         _install()
         self._queries = _LiveQueries()
+        self.ignored: Counter[str] = Counter()  # by the pattern, as written
         with _lock:
             _active.append(self)
         return self._queries
@@ -84,7 +89,13 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     if not _active:
         return
     sql = SQL.normalize(sql)
-    if _ignored(sql):
+    if _TRANSACTION.match(SQL.strip_comments(sql)):
+        return
+    ignored_by = _ignored_by(sql)
+    if ignored_by is not None:
+        with _lock:
+            for active in _active:
+                active.ignored[repr(ignored_by)] += 1
         return
 
     query = Query(
@@ -105,12 +116,10 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
 # --- ignore --------------------------------------------------------------
 
 
-def _ignored(sql: str) -> bool:
-    if _TRANSACTION.match(SQL.strip_comments(sql)):
-        return True
+def _ignored_by(sql: str) -> Pattern | None:
     with _lock:
         patterns = [*_ignored_for_run, *(p for block in _ignoring for p in block._patterns)]
-    return any(matcher(pattern)(sql) for pattern in patterns)
+    return next((pattern for pattern in patterns if matcher(pattern)(sql)), None)
 
 
 def ignore_for_run(patterns: Iterable[str]) -> None:

@@ -303,6 +303,33 @@ def test_ignore_queries(user):
         checkout(user)
 
 
+def test_a_failure_with_too_few_queries_says_how_many_were_ignored(users):
+    user = users[0]
+    pattern = re.compile("payments")
+    with ignore_queries("users", pattern):
+        with (
+            fails(r"to query the database, but no queries were made\n1 query ignored by 'users'\Z"),
+            assert_queries(),
+        ):
+            User.objects.first()
+        with (
+            fails(r"0 times\n1 query ignored by 'users', 1 by re.compile\('payments'\)\n  - INSERT"),
+            assert_queries("payments"),
+        ):
+            checkout(user)
+        with fails(r"  orders: 2 \(ok\)\n1 query ignored by 'users', "), assert_queries("payments", "orders"):
+            checkout(user)
+        with fails(r"no queries were made\n4 queries ignored by 'users'"), assert_n_plus_one():
+            for name in "abcd":
+                User.objects.filter(name=name).first()
+
+        too_many = (assert_queries(exactly=1), assert_no_queries(), assert_only_queries("orders", exactly=1))
+        for assertion in too_many:
+            with pytest.raises(AssertionError) as failure, assertion:
+                checkout(user)
+            assert "ignored" not in str(failure.value)
+
+
 def test_raw_sql(user):
     with assert_queries("users", exactly=1), connection.cursor() as cursor:
         cursor.execute("SELECT name FROM users WHERE id = %s", [user.pk])
@@ -364,12 +391,20 @@ def test_refusals():
         assert_queries(Timestamped)
     with pytest.raises(ValueError, match=r"Admin is a proxy for User .* target User or 'users' instead"):
         assert_queries(Admin)
-    with pytest.raises(
-        ValueError, match=r"a count applies to one target; .*assert_queries\(\{'users': 1, 'orders': 1\}\)"
-    ):
-        assert_queries("users", "orders", exactly=1)
-    with pytest.raises(ValueError, match=r"a count applies to one target"):
-        assert_queries({"users": 1}, exactly=1)
+    message = (
+        r"a count applies to one target; to count the block's queries in total, add assert_queries\(exactly=4\); "
+        r"to count each target, use a dict: assert_only_queries\(\{'users': 4, 'orders': 4\}\)"
+    )
+    with pytest.raises(ValueError, match=message):
+        assert_only_queries("users", Order, exactly=4)
+    with pytest.raises(ValueError, match=r"writes in total, add assert_writes\(at_least=1, at_most=3\); .*: \(1, 3\)"):
+        assert_only_writes("users", Order, at_least=1, at_most=3)
+    with pytest.raises(ValueError, match=r"in total, add assert_queries\(at_most=9\)\Z"):
+        assert_queries({"users": 1}, at_most=9)
+    with pytest.raises(TypeError, match=r"got 2; to count queries, use exactly=2"):
+        assert_queries(2)
+    with pytest.raises(TypeError, match=r"got 2\Z"):
+        assert_no_queries(2)
     with pytest.raises(ValueError, match=r"exactly=1 can't be combined with at_least=1, at_most=2"):
         assert_queries(exactly=1, at_least=1, at_most=2)
     with pytest.raises(ValueError, match=r"at_least=5 is more than at_most=2"):
