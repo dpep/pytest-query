@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-21)
 
 First release: assertions on the SQL a block runs, for Django and SQLAlchemy.
 
