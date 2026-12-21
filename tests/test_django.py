@@ -15,6 +15,7 @@ from pytest_query import (
     assert_no_queries,
     assert_no_writes,
     assert_only_queries,
+    assert_only_writes,
     assert_queries,
     assert_writes,
     capture_queries,
@@ -166,6 +167,38 @@ def test_writes(user):
 def test_a_write_counts_only_the_table_it_writes(user):
     with assert_writes("orders", exactly=1), assert_no_writes("users"):
         Order.objects.filter(user__name="ada").update(total=0)
+
+
+def test_only_writes(user):
+    with assert_only_writes(Order, "payments"):  # and reads users
+        checkout(user)
+    with assert_only_writes({Order: 2, re.compile("payments"): 1}, {"posts": (0, None)}):
+        checkout(user)
+
+    message = (
+        r"expected block to only write to 'orders'\n"
+        r"  orders: 2 \(ok\)\n"
+        r"  payments: 1 \(not listed\)\n"
+        r"  - SELECT"
+    )
+    with fails(message) as failure, assert_only_writes("orders"):
+        checkout(user)
+    assert '* INSERT INTO "payments"' in str(failure.value)
+
+    with fails(r"  posts: 0 \(expected at least 1 time\)"), assert_only_writes("orders", "payments", "posts"):
+        checkout(user)
+
+
+def test_only_writes_judges_a_write_by_the_table_it_writes(user):
+    copy = "INSERT INTO payments (order_id, amount) SELECT id, total FROM orders"
+    with assert_only_writes("payments"), connection.cursor() as cursor:
+        cursor.execute(copy)
+    with (
+        fails(r"  orders: 0 \(expected at least 1 time\)\n  payments: 1 \(not listed\)\n"),
+        assert_only_writes("orders"),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute(copy)
 
 
 # --- N+1 ------------------------------------------------------------------
@@ -354,6 +387,10 @@ def test_refusals():
         assert_only_queries()
     with pytest.raises(ValueError, match=r"list it as a target: assert_only_queries\(\.\.\., re\.compile\('x'\)\)"):
         assert_only_queries("users", matching="x")
+    with pytest.raises(ValueError, match=r"needs at least one table or pattern; use assert_no_writes\(\)"):
+        assert_only_writes()
+    with pytest.raises(ValueError, match=r"list it as a target: assert_only_writes\("):
+        assert_only_writes("users", matching="x")
     with pytest.raises(ValueError, match=r"on needs at least one"):
         assert_no_n_plus_one(on=[])
     with pytest.raises(ValueError, match=r"takes its targets as on=: assert_n_plus_one\(on=\['users', User\]\)"):

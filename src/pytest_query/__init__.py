@@ -1,7 +1,7 @@
 """Assertions on the SQL a block of code runs, for Django and SQLAlchemy:
 which tables it touches, how often, and whether it has an N+1.
 
-    from pytest_query import assert_queries, assert_only_queries, assert_writes, assert_no_n_plus_one
+    from pytest_query import assert_queries, assert_only_queries, assert_only_writes, assert_no_n_plus_one
 
     with assert_queries(User, exactly=1):
         User.objects.first()
@@ -9,7 +9,7 @@ which tables it touches, how often, and whether it has an N+1.
     with assert_only_queries("users", "orders", "payments"):
         checkout()
 
-    with assert_writes({"orders": 2, "payments": 1}):
+    with assert_only_writes({"orders": 2, "payments": 1}):
         checkout()
 
     with assert_no_n_plus_one():
@@ -22,6 +22,7 @@ from .assertions import (
     assert_no_queries,
     assert_no_writes,
     assert_only_queries,
+    assert_only_writes,
     assert_queries,
     assert_writes,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "assert_no_queries",
     "assert_no_writes",
     "assert_only_queries",
+    "assert_only_writes",
     "assert_queries",
     "assert_writes",
     "capture_queries",

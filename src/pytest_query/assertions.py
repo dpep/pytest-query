@@ -27,6 +27,7 @@ __all__ = [
     "assert_no_queries",
     "assert_no_writes",
     "assert_only_queries",
+    "assert_only_writes",
     "assert_queries",
     "assert_writes",
 ]
@@ -80,12 +81,7 @@ def assert_only_queries(
     """Like assert_queries, and every query is on a listed table or matches
     a listed pattern. Give a table a (0, None) count to allow it without
     requiring it."""
-    if matching is not None:
-        pattern = matching if is_pattern(matching) else re.compile(re.escape(matching))
-        raise ValueError(
-            "assert_only_queries can't be narrowed with matching; to also allow queries matching a pattern, "
-            f"list it as a target: assert_only_queries(..., {_literal(pattern)})"
-        )
+    _refuse_matching("assert_only_queries", matching)
     count = _count(exactly, at_least, at_most)
     return _QueryAssertion("assert_only_queries", targets, count=count, only=True)
 
@@ -106,6 +102,21 @@ def assert_writes(
 def assert_no_writes(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
     """The block writes nothing, or nothing to any of the targets."""
     return _QueryAssertion("assert_no_writes", targets, negate=True, writes=True, matching=matching)
+
+
+def assert_only_writes(
+    *targets: Targets,
+    exactly: int | None = None,
+    at_least: int | None = None,
+    at_most: int | None = None,
+    matching: Pattern | None = None,
+) -> _QueryAssertion:
+    """Like assert_writes, and every write is to a listed table or matches a
+    listed pattern. Reads are ignored, those inside a write included. Give a
+    table a (0, None) count to allow it without requiring it."""
+    _refuse_matching("assert_only_writes", matching)
+    count = _count(exactly, at_least, at_most)
+    return _QueryAssertion("assert_only_writes", targets, count=count, only=True, writes=True)
 
 
 def assert_n_plus_one(
@@ -134,6 +145,16 @@ def assert_no_n_plus_one(
 
 
 # --- shared --------------------------------------------------------------
+
+
+def _refuse_matching(name, matching):
+    """Narrowed, "only" would let through whatever doesn't match."""
+    if matching is not None:
+        pattern = matching if is_pattern(matching) else re.compile(re.escape(matching))
+        raise ValueError(
+            f"{name} can't be narrowed with matching; to also allow queries matching a pattern, "
+            f"list it as a target: {name}(..., {_literal(pattern)})"
+        )
 
 
 def _key(target):
@@ -237,9 +258,10 @@ class _QueryAssertion(_Assertion):
                 self._expect(target, None)
 
         if only and not self.expected:
-            raise ValueError(
-                "assert_only_queries needs at least one table or pattern; use assert_no_queries() to forbid every query"
+            forbid = (
+                "assert_no_writes() to forbid every write" if writes else "assert_no_queries() to forbid every query"
             )
+            raise ValueError(f"{name} needs at least one table or pattern; use {forbid}")
 
         if count is not None:
             self._set_count(count)
@@ -342,9 +364,13 @@ class _QueryAssertion(_Assertion):
         DDL and the unparsed are not."""
         if any(is_pattern(key) and key.search(query.sql_without_comments) for key in self.expected):
             return True
-        if not query.tables:
+        tables = self._tables(query)
+        if not tables:
             return query.is_read
-        return all(self._listed_table(t, query.database) for t in query.tables)
+        return all(self._listed_table(t, query.database) for t in tables)
+
+    def _tables(self, query):
+        return query.write_tables if self.writes else query.tables
 
     def _listed_table(self, name, database) -> bool:
         return any(
@@ -376,7 +402,7 @@ class _QueryAssertion(_Assertion):
         databases = F.several_databases(self.all)
         unlisted = Counter()
         for q in self.unlisted:
-            names = ["(no tables)"] if not q.tables else [t for t in q.tables if not self._listed_table(t, q.database)]
+            names = [t for t in self._tables(q) if not self._listed_table(t, q.database)] or ["(no tables)"]
             for name in names:
                 unlisted[F.with_database(name, q, databases)] += 1
         lines += [f"  {name}: {n} (not listed)" for name, n in unlisted.items()]
@@ -418,9 +444,7 @@ class _QueryAssertion(_Assertion):
         return self.writes or self.pattern is not None
 
     def _verb(self):
-        if self.writes:
-            return "write to"
-        return "only query" if self.only else "query"
+        return ("only " if self.only else "") + ("write to" if self.writes else "query")
 
     def _object(self, joiner):
         """What the block should query: "the database", or the targets, then
