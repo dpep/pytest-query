@@ -8,6 +8,7 @@ once").
 
 from __future__ import annotations
 
+import copy
 import inspect
 import re
 from collections import Counter
@@ -220,17 +221,20 @@ class _Assertion(Block):
 
     def __enter__(self) -> Queries:
         check_names(self.names)
-        self._capture = capture_queries()
-        self.queries = self._capture.__enter__()
+        capture = capture_queries()
+        capture._owner = self
+        self.queries = capture.__enter__()
+        self._capture = capture
         return self.queries
 
     def __exit__(
         self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
     ) -> None:
-        self._capture.__exit__(exc_type, exc, tb)
+        closing = copy.copy(self)  # once closed, another thread may open self
+        closing._capture.__exit__(exc_type, exc, tb)
         if exc_type is not None:
             return
-        message = self._check(self.queries)
+        message = closing._check(closing.queries)
         if message:
             raise AssertionError(message)
 

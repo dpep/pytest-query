@@ -68,11 +68,17 @@ class capture_queries:
     """Captures the queries the block makes, on every database and thread,
     until it exits. Yields a Queries that fills in as the block runs."""
 
+    _owner: object = None  # the assertion that opened it, if one did
+
     def __enter__(self) -> Queries:
         _install()
-        self._queries = _LiveQueries()
-        self.ignored: Counter[str] = Counter()  # by the pattern, as written
         with _lock:
+            owner = self._owner or self
+            if any((active._owner or active) is owner for active in _active):
+                name = getattr(owner, "name", "capture_queries")
+                raise RuntimeError(f"this {name}() is already open; call it again for a nested block")
+            self._queries = _LiveQueries()
+            self.ignored: Counter[str] = Counter()  # by the pattern, as written
             _active.append(self)
         return self._queries
 
