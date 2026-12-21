@@ -5,7 +5,7 @@ Assertions on the SQL a block runs, for Django and SQLAlchemy: which tables it
 touches, how often, and whether it has an N+1.
 
 ```python
-from pytest_query import assert_no_n_plus_one, assert_only_queries, assert_queries, assert_writes
+from pytest_query import assert_no_n_plus_one, assert_only_queries, assert_only_writes, assert_queries
 
 with assert_queries(User, exactly=1):
     User.objects.first()
@@ -13,7 +13,7 @@ with assert_queries(User, exactly=1):
 with assert_only_queries(User, Order, Payment):
     checkout(user)
 
-with assert_writes({Order: 2, Payment: 1}):
+with assert_only_writes({Order: 2, Payment: 1}):
     checkout(user)
 
 with assert_no_n_plus_one():
@@ -74,8 +74,8 @@ fixtures, such as `user`, are your own.
 
 A target is a model or a table name. Django names a model's table
 `app_model`, so `Order` in an app called `shop` is `shop_order`. Targeting the
-model saves remembering that. A table name that looks like a typo of a model's
-table is refused, with a suggestion.
+model saves remembering that. A name that can't be the table you mean, such as a
+typo or `"shop.Order"`, is refused with the fix.
 
 
 ## Good to know
@@ -105,8 +105,8 @@ with assert_no_queries():
 ```
 
 Give it targets to say what was queried: a model, a table name, or a compiled
-regex searched in the SQL. Count with `exactly`, `at_least`, `at_most` or
-`between`, or put per-target counts in a dict:
+regex searched in the SQL. Count with `exactly`, or with `at_least` and
+`at_most`, alone or together. Per-target counts go in a dict:
 
 ```python
 with assert_queries(Order, "shop_payment"):
@@ -123,38 +123,37 @@ The [assertions guide](docs/assertions.md) covers counts, narrowing with
 `matching=`, databases, and what counts.
 
 
-## At least, or only
+## At least, only, or none
 
-Each assertion checks its targets and lets the rest through, except
-`assert_only_queries`:
-
-| assertion | passes when | other queries |
+| | queries | writes |
 |---|---|---|
-| `assert_queries` | each target is queried at least once, or its count | allowed |
-| `assert_only_queries` | the same | fail, reads included |
-| `assert_writes` | each target is written at least once, or its count | ignored: reads, and writes to other tables |
-| `assert_no_queries` | no query touches a target | allowed |
-| `assert_no_writes` | no query writes a target | allowed |
+| **at least** these | `assert_queries` | `assert_writes` |
+| **only** these | `assert_only_queries` | `assert_only_writes` |
+| **none** of these | `assert_no_queries` | `assert_no_writes` |
+
+**At least** checks its targets and lets the rest through. **Only** also fails
+on any table you didn't list. **None** fails on any of its targets, or, with no
+targets, on any query or write at all.
 
 ```python
 with assert_queries(User):
     checkout(user)  # passes, though checkout writes orders and payments
 with assert_only_queries(User, Order, Payment):
     checkout(user)
-with assert_only_queries(User, {Order: 2, Payment: 1}):
+with assert_only_writes({Order: 2, Payment: 1}):
     checkout(user)
 with assert_no_writes(User):
     checkout(user)
 ```
 
-"Reads included" means any read: after `session.commit()`, SQLAlchemy's
+The writes column ignores reads, so `assert_only_writes` leaves out `User`,
+which `checkout` only reads. The queries column counts every query, reads
+included. After `session.commit()`, for example, SQLAlchemy's
 `expire_on_commit` reloads an object you touch with a SELECT, and
-`assert_only_queries` counts it. To allow a table without requiring it, give it
-`(0, None)`.
+`assert_only_queries` counts it.
 
-`assert_writes` ignores writes to other tables. To forbid them, add
-`assert_no_writes(Other)`, or check
-[`capture_queries`' `writes.tables`](docs/assertions.md#assert_writes).
+A target without a count means at least once, in an `only` assertion too. To
+allow a table without requiring it, give it `(0, None)`.
 
 
 ## assert_no_n_plus_one
@@ -169,16 +168,15 @@ An N+1 is the same read, repeated from the same call stack. `assert_n_plus_one`
 says a block has one, so you hear when someone fixes it:
 
 ```python
-with assert_n_plus_one(on=Post):
+with assert_n_plus_one(Post):
     for user in User.objects.all():
         list(user.posts.all())
 ```
 
-Targets go in `on=`, which is optional: `assert_n_plus_one()` alone says that
-some N+1 exists. `exclude=` leaves targets out, so you can allow a known N+1 and
-guard the rest. A pagination loop of three pages or more repeats its `OFFSET`
-query, so it's flagged too; leave it out with `exclude=` or a pattern.
-The [N+1 guide](docs/n-plus-one.md) has the exact rule and the edge cases.
+Both take targets, to ask only about N+1s on those. `exclude=` leaves targets
+out, so you can allow a known N+1 and guard the rest. A pagination loop of three
+pages or more repeats its `OFFSET` query, so it's flagged too; leave it out with
+`exclude=`. The [N+1 guide](docs/n-plus-one.md) has the exact rule and the edge cases.
 
 
 ## capture_queries
@@ -194,8 +192,8 @@ assert queries.tables == ["shop_user", "shop_order", "shop_payment"]
 assert len(queries.writes.touching(Order)) == 2
 ```
 
-A query's `fingerprint` is its SQL with values replaced by `?`, so it holds
-still between runs. That makes it a good fit for a snapshot, with
+`fingerprints` is the SQL of each query with values replaced by `?`, so it
+holds still between runs. That makes it a good fit for a snapshot, with
 [syrupy](https://github.com/syrupy-project/syrupy)'s `snapshot` fixture:
 
 ```python
@@ -203,7 +201,7 @@ def test_checkout_sql(user, snapshot):
     with capture_queries() as queries:
         checkout(user)
 
-    assert [q.fingerprint for q in queries] == snapshot
+    assert queries.fingerprints == snapshot
 ```
 
 Run `pytest --snapshot-update` to write the snapshot, and again whenever the SQL
@@ -258,8 +256,8 @@ apart when finding N+1s, but a FastAPI one isn't, so put one request in each
 ## Failure messages
 
 A failure lists all the queries the block made, marking the ones behind the
-failure with `*`. `assert_only_queries`, and `assert_queries` or
-`assert_writes` with several targets, put a per-target summary first.
+failure with `*`. `assert_queries` and `assert_writes` with several targets, and
+the `only` assertions, put a per-target summary first.
 `assert_no_n_plus_one` lists only [the repeated queries](docs/n-plus-one.md).
 
 ```python
@@ -297,16 +295,17 @@ your `with` line. `--full-trace` shows them.
 Transactions never count. To ignore app noise as well, give patterns, checked
 against the SQL with its comments, so they can match a query-log tag. As in
 `matching=`, a str is text the SQL contains, and a compiled regex is searched.
-Ignored queries are left out of `capture_queries` and snapshots too.
+Ignored queries are left out of `capture_queries` and snapshots too. A failure
+that finds too few queries says how many were ignored, and by which pattern.
 
-For the whole run, list strs in the `query_ignore` option, in `pytest.ini` or
+For the whole run, list strs in the `ignore_queries` option, in `pytest.ini` or
 `pyproject.toml`. The second one here ignores every query tagged with a
 `/* healthcheck */` comment:
 
 ```ini
 # pytest.ini
 [pytest]
-query_ignore =
+ignore_queries =
     FROM "waffle_flag"
     /* healthcheck */
 ```
@@ -314,28 +313,28 @@ query_ignore =
 ```toml
 # pyproject.toml
 [tool.pytest.ini_options]
-query_ignore = ['FROM "waffle_flag"', "/* healthcheck */"]
+ignore_queries = ['FROM "waffle_flag"', "/* healthcheck */"]
 ```
 
-For one test, use the marker, and for one block, `ignoring()`. Each takes strs
-or compiled regexes:
+For one test, use the marker, and for one block or function, the context manager
+and decorator of the same name. Each takes strs or compiled regexes:
 
 ```python
-@pytest.mark.query_ignore("waffle_flag")
+@pytest.mark.ignore_queries("waffle_flag")
 def test_dashboard(client, users):
     with assert_only_queries(User):
         client.get("/dashboard")
 
 
 def test_dashboard_block(client, users):
-    with ignoring(re.compile(r"\bwaffle_flag\b")), assert_only_queries(User):
+    with ignore_queries(re.compile(r"\bwaffle_flag\b")), assert_only_queries(User):
         client.get("/dashboard")
 ```
 
 
 ## Documentation
 
-- [assert_queries, assert_only_queries and assert_writes](docs/assertions.md): targets, counts, what counts, typos, databases, decorators
+- [Queries and writes](docs/assertions.md): targets, counts, what counts, refused names, databases, decorators
 - [assert_no_n_plus_one](docs/n-plus-one.md): what counts as an N+1, narrowing, and requests, tasks and pagination
 - [capture_queries](docs/capture-queries.md): the query collection, for custom assertions and snapshots
 - [Compared with other libraries](docs/comparison.md)

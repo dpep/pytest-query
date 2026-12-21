@@ -9,8 +9,8 @@ pytest-query builds on a lot of good work.
   `assert_queries(exactly=n)` and `assert_queries(at_most=n)` do the same across
   every database, and the failure says which line made each query.
 - **django-assert-model-queries** counts queries per model. Here a target can
-  be a model, a table or a pattern, and `assert_only_queries` and
-  `assert_writes` cover the cases a count can't.
+  be a model, a table or a pattern, and the `only` and `writes` assertions cover
+  the cases a count can't.
 - **django-zeal and nplusone** detect N+1s by hooking the ORM's lazy loading,
   usually turned on for the whole test run. zeal catches lazy relations and
   `.only()` and `.defer()` fields loaded in a loop, as `assert_no_n_plus_one`

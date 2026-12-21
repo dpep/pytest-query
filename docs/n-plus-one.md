@@ -44,25 +44,18 @@ with assert_no_n_plus_one():
 
 ## Narrowing
 
-`on=` narrows to N+1s that touch the given models or tables, or match the
-given patterns. `exclude=` leaves those out, so you can allow a known N+1 and
-guard the rest. `matching=` narrows by SQL. Each takes one target or a list,
-and they combine:
+Targets narrow to N+1s that touch any of the given models or tables, or match
+any of the given patterns. `exclude=` takes one target or a list, and leaves
+those out, so you can allow a known N+1 and guard the rest. `matching=` narrows
+by SQL. They combine:
 
 ```python
-with assert_no_n_plus_one(on=[Post, Comment]):
+with assert_no_n_plus_one(Post, Comment):
     client.get("/users")
 with assert_no_n_plus_one(exclude=Comment):
     client.get("/users")  # a known N+1; guard the rest
-with assert_no_n_plus_one(on=Post, matching="user_id"):
+with assert_no_n_plus_one(Post, matching="user_id"):
     client.get("/users")
-```
-
-Targets go in `on=`, so `assert_no_n_plus_one(Post)` is refused with the call
-to write instead:
-
-```
-ValueError: assert_no_n_plus_one takes its targets as on=: assert_no_n_plus_one(on=Post)
 ```
 
 Pagination repeats too. A loop over three pages or more runs the same
@@ -78,12 +71,11 @@ with assert_no_n_plus_one(exclude=re.compile(r"\bOFFSET\b")):
 
 ## Pinning a known N+1
 
-`assert_n_plus_one` says a block has an N+1. `on=` is optional:
-`assert_n_plus_one()` alone says that some N+1 exists. Pin one you haven't fixed
-yet, and the test tells you when it's gone:
+`assert_n_plus_one` says a block has an N+1, on any of its targets if you give
+some. Pin one you haven't fixed yet, and the test tells you when it's gone:
 
 ```python
-with assert_n_plus_one(on=Post):
+with assert_n_plus_one(Post):
     for user in User.objects.all():
         list(user.posts.all())
 ```

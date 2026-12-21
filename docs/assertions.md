@@ -1,10 +1,15 @@
-# assert_queries, assert_only_queries and assert_writes
+# Queries and writes
 
 [README](../README.md) · [assertions](assertions.md) · [assert_no_n_plus_one](n-plus-one.md) · [capture_queries](capture-queries.md) · [comparison](comparison.md)
 
-`assert_queries`, `assert_only_queries` and `assert_writes` share one grammar
-for targets and counts. Learn it on `assert_queries`; the other sections cover
-only what differs.
+| | queries | writes |
+|---|---|---|
+| **at least** these | `assert_queries` | `assert_writes` |
+| **only** these | `assert_only_queries` | `assert_only_writes` |
+| **none** of these | `assert_no_queries` | `assert_no_writes` |
+
+All six share one grammar for targets. The first two rows take counts as well.
+Learn both on `assert_queries`; the other sections cover only what differs.
 
 ## assert_queries
 
@@ -44,7 +49,8 @@ with assert_no_queries(Post, Refund):
 A query touches every table it names, so a join counts for both tables. A bare
 name matches any schema's table: `"shop_user"` matches `public.shop_user`, and
 the reverse. Two different schemas never match. Table names match ignoring
-case, as unquoted SQL names do.
+case, as unquoted SQL names do. Two targets that match the same table, such as
+`"shop_user"` and `"public.shop_user"`, are refused: list it once.
 
 A model target needs its own table. An abstract model raises, and so do a
 Django proxy model and a SQLAlchemy single-table-inheritance subclass: they
@@ -54,7 +60,7 @@ names the target to use instead.
 
 ## Counts
 
-Count with one of `exactly`, `at_least`, `at_most` or `between`:
+Count with `exactly`, or with `at_least` and `at_most`, alone or together:
 
 ```python
 with assert_queries(exactly=4):
@@ -63,10 +69,8 @@ with assert_queries(Order, exactly=2):
     checkout(user)
 with assert_queries(at_most=5):
     checkout(user)
-with assert_queries(between=(1, 3)):
-    User.objects.count()
-with assert_queries(Order, between=(2, None)):
-    checkout(user)  # None: no limit
+with assert_queries(Order, at_least=1, at_most=3):
+    checkout(user)
 ```
 
 A count takes one target, or none to count every query. For several targets,
@@ -161,10 +165,10 @@ other statement that names no table count as unlisted.
 target to allow those queries instead.
 
 
-## assert_writes
+## Writes
 
-Like `assert_queries`, counting only inserts, updates and deletes. Reads in the
-block are ignored, and so are writes to tables you didn't list.
+`assert_writes` is `assert_queries` counting only inserts, updates and deletes.
+Reads in the block are ignored, and so are writes to tables you didn't list.
 
 ```python
 with assert_no_writes():
@@ -183,15 +187,19 @@ with assert_writes(Post), assert_no_writes(User):
     Post.objects.filter(user__in=User.objects.filter(name="ada")).update(title="hi")
 ```
 
-There's no `only_` form. To check a block writes only to certain tables,
-whatever it reads, use [`capture_queries`](capture-queries.md):
+`assert_only_writes` also fails on a write to any other table. It goes by the
+tables written, so an `INSERT ... SELECT` may read others:
 
 ```python
-with capture_queries() as queries:
+with assert_only_writes(Order, Payment):
+    checkout(user)  # and reads users
+with assert_only_writes({Order: 2, Payment: (0, None)}):
     checkout(user)
-
-assert queries.writes.tables == ["shop_order", "shop_payment"]
 ```
+
+As in `assert_only_queries`, a target without a count is written at least once,
+`(0, None)` allows a table without requiring it, a compiled regex allows the
+writes it matches, and there's no `matching=`.
 
 
 ## Narrowing with matching
@@ -215,23 +223,37 @@ A pattern that matches nothing passes a negative assertion, such as
 form first.
 
 
-## Typos
+## Names it refuses
 
-A table name close to one of your models' tables, but not one of them, is
-refused before the block runs:
+A str that can't be the table you mean would match no query, and so pass any
+assertion that expects none. It's refused, with the fix, before the block runs.
+
+A name close to one of your models' tables, but not one of them, is a typo:
 
 ```
 ValueError: 'shop_usr' names no model's table; did you mean 'shop_user'? To target it anyway, use a compiled regex: re.compile(r'\bshop_usr\b')
 ```
+
+A model's label is Django's name for the model, not for its table:
+
+```
+ValueError: 'shop.Order' is a model's label, not a table name; target the model, Order, or its table, 'shop_order'
+```
+
+A statement keyword is SQL, and so is a str with whitespace, `(` or `*` in it,
+such as `"COUNT(*)"`:
+
+```
+ValueError: 'INSERT' is a SQL keyword; to match SQL, use matching='INSERT', or a compiled regex: re.compile(r'\bINSERT\b')
+```
+
+`queries.touching()` refuses the same names.
 
 The check reads your models, never the database: Django's models (an M2M's
 table included) and SQLAlchemy's mapped tables. A name close to no model's
 table passes, and so does a schema-qualified one (`reporting.orders`). A raw
 table close to a model's table, such as a temporary `shop_users` beside the
 `shop_user` model, needs the regex.
-
-A str with whitespace, `(` or `*` in it, such as `"COUNT(*)"`, is SQL rather
-than a table name, and is refused the same way.
 
 
 ## Databases
@@ -249,9 +271,9 @@ one database share its name, so every in-memory engine is `:memory:`.
 
 ## Decorators
 
-Every assertion is a decorator, on a function, a coroutine function, a
-generator or an async generator, a yield fixture, or above `@classmethod` and
-`@staticmethod`. Each call is its own block, checked when the call returns; a
+Every assertion is a decorator, and so is `ignore_queries`: on a function, a
+coroutine function, a generator or an async generator, a yield fixture, or above
+`@classmethod` and `@staticmethod`. On a test class, decorate its methods. Each call is its own block, checked when the call returns; a
 generator's block is checked when it finishes. The check runs after your
 function has returned, so a decorated test's failure has no line of yours in
 its traceback; the listing's `from` lines say where each query ran.
