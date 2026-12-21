@@ -30,7 +30,7 @@ from .capture import capture_queries, ignore_queries
 from .queries import Queries
 from .query import Query
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "Queries",
