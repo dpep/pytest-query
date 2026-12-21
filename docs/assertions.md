@@ -46,18 +46,18 @@ with assert_no_queries(Post, Refund):
     checkout(user)
 ```
 
-A query touches every table it names, so a join counts for both tables. A bare
-name matches any schema's table: `"shop_user"` matches `public.shop_user`, and
-the reverse. Two different schemas never match. Table names match ignoring
-case, as unquoted SQL names do. Two targets that match the same table, such as
-`"shop_user"` and `"public.shop_user"`, are refused: list it once. For two
-models whose tables share a name in different schemas, such as `users` and
-`audit.users`, list the one with the bare name, which matches both.
+A query touches every table it names, so a join counts for both tables. Table
+names match ignoring case, as unquoted SQL names do.
 
-A model target needs its own table. An abstract model raises, and so do a
-Django proxy model and a SQLAlchemy single-table-inheritance subclass: they
-share their parent's table, so their queries can't be told apart. The error
-names the target to use instead.
+A bare name matches any schema's table: `"shop_user"` matches
+`public.shop_user`, and the reverse. Two different schemas never match. Two
+targets that match the same table are refused, so list it once. If two models'
+tables are `users` and `audit.users`, list the first, which matches both.
+
+A model target needs its own table. A Django proxy model and a SQLAlchemy
+single-table-inheritance subclass share their parent's, so their queries can't
+be told apart. They're refused, with the target to use instead, and so is an
+abstract model.
 
 
 ## Counts
@@ -101,24 +101,25 @@ with assert_queries(exactly=1):
 ```
 
 
-### What counts
+## What counts
 
-Every query made while the block is open counts, except transactions and the
-patterns in [Ignored queries](../README.md#ignored-queries). That includes:
+Every query made while the block is open counts, except transactions and
+[ignored queries](../README.md#ignored-queries). That includes:
 
-- setup that runs inside the block, such as your own lookups or a lazy fixture.
-  A count higher than you expect usually means this.
+- setup inside the block, such as your own lookups or a lazy fixture. A count
+  higher than you expect usually means this.
 - signals, and `on_commit` callbacks that run inside the block.
-- recursive calls. A decorated function's block counts the queries of every
-  call it makes to itself.
 - queries from other threads, such as a live server's or FastAPI's
   `TestClient`. The listing marks them `(other thread)`. Tests running at the
   same time in one process, such as under a thread-based parallel runner, see
   each other's queries.
 - Django's async ORM and `async_client`, which run queries in a worker thread.
-  They're marked `(other thread)` too, with the call site of the line that
-  awaited them.
-- schema changes. Create tables and run `PRAGMA`s before the block.
+  They're marked `(other thread)` too, with the line that awaited them.
+- schema changes and `PRAGMA`s. Run them before the block.
+
+To share an in-memory SQLite database with FastAPI's `TestClient`, create the
+SQLAlchemy engine with `poolclass=StaticPool` and
+`connect_args={"check_same_thread": False}`.
 
 
 ## assert_only_queries
@@ -160,8 +161,8 @@ with assert_only_queries({"users": 2}):  # the INSERT, and the reload
     user.name
 ```
 
-A SELECT with no tables (`SELECT 1`) is always allowed. DDL, `PRAGMA` and any
-other statement that names no table count as unlisted.
+A SELECT with no tables (`SELECT 1`) is always allowed. Any other statement that
+names no table, such as a `PRAGMA`, counts as unlisted.
 
 `assert_only_queries` doesn't take `matching=`; list a compiled regex as a
 target to allow those queries instead.
@@ -207,8 +208,8 @@ writes it matches, and there's no `matching=`.
 ## Narrowing with matching
 
 `matching=` keeps only the queries whose SQL matches, then applies the targets
-and counts to what's left. A compiled regex is searched; a str is matched as a
-substring:
+and counts to what's left. A compiled regex is searched. A str is text the SQL
+contains, not a table name as it is in a target:
 
 ```python
 with assert_queries(Order, matching="UPDATE", exactly=1):
@@ -217,7 +218,6 @@ with assert_writes(Order, matching=re.compile(r"^INSERT"), exactly=1):
     checkout(user)
 ```
 
-A str is a table name as a target, and a substring of the SQL in `matching=`.
 Patterns skip SQL comments, so a query-log tag can't satisfy one.
 
 A pattern that matches nothing passes a negative assertion, such as
@@ -265,21 +265,19 @@ A Django model matches its table on the databases the router sends it to. A
 table name, and a SQLAlchemy model, match on every database: SQLAlchemy doesn't
 tie a model to an engine.
 
-In a project with more than one database, the listing ends each query's tables
-with its database, as in `(audits @replica)`. A Django database is named by its
-alias. A SQLAlchemy one is named by its URL: the file for sqlite (`app.db`),
-`name@host:port` for a server, and `:memory:` for in-memory sqlite. Engines on
-one database share its name, so every in-memory engine is `:memory:`.
+If a Django project has more than one database, the listing ends each query's
+tables with its database, as in `(audits @replica)`. Without Django, it does so
+when the block's queries reach more than one. A Django database is named by its
+alias. A SQLAlchemy one is named by its URL: the file for SQLite (`app.db`),
+`name@host:port` for a server, and `:memory:` for every in-memory SQLite engine.
 
 
 ## Decorators
 
-Every assertion is a decorator, and so is `ignore_queries`: on a function, a
-coroutine function, a generator or an async generator, a yield fixture, or above
-`@classmethod` and `@staticmethod`. On a test class, decorate its methods. Each call is its own block, checked when the call returns; a
-generator's block is checked when it finishes. The check runs after your
-function has returned, so a decorated test's failure has no line of yours in
-its traceback; the listing's `from` lines say where each query ran.
+Every assertion is a decorator, and so is `ignore_queries`. They work on
+functions, coroutine functions, generators, async generators and yield fixtures,
+and above `@classmethod` and `@staticmethod`. On a test class, decorate its
+methods.
 
 ```python
 class TestCheckout:
@@ -294,8 +292,12 @@ def loaded_user(user):
     return User.objects.get(pk=user.pk)
 ```
 
-On a fixture, the assertion goes under `@pytest.fixture`; above it, pytest
-doesn't find the fixture.
+Each call is its own block, checked when the call returns or the generator
+finishes. If the function calls itself, the outer block also counts the inner
+calls' queries.
+
+On a fixture, put the assertion under `@pytest.fixture`. Above it, pytest doesn't
+find the fixture.
 
 A decorated yield fixture's block stays open until teardown, so it counts the
 test body too, and a failure shows as a teardown error. To guard only the
@@ -308,3 +310,16 @@ def loaded_user(user):
         loaded = User.objects.get(pk=user.pk)
     yield loaded
 ```
+
+
+## Reading a failure
+
+A failure lists all the queries the block made, with a `*` on the ones behind it.
+Each entry shows the SQL, its params, the tables it touched, and the nearest line
+of your code that ran it, relative to the project root. With several targets, and
+in the `only` assertions, a summary per target comes first.
+`assert_no_n_plus_one` lists only [the repeated queries](n-plus-one.md).
+
+The traceback leaves out pytest-query's own frames; `--full-trace` shows them. A
+decorated test is checked after it returns, so its traceback has no line of
+yours. The listing's `from` lines say where each query ran.

@@ -16,23 +16,6 @@ expected block not to cause N+1 queries, but found 1:
 
 `found 1` is the number of N+1s; `2x` is how often that one query ran.
 
-An N+1 is the same read, repeated from the same call stack: two or more
-SELECTs with the same SQL once values become `?`, run from the same lines of
-your code, on the same database. A loop over an unloaded relation does that,
-and so does a loop that calls `count()`, `exists()` or raw SQL for each row,
-or a function that recurses and queries at each level.
-
-The same lookup on two different lines isn't an N+1. Neither are writes, which
-are often repeated on purpose. Queries with no frame of your code, such as a
-generic view's template under a live server, share an empty call stack, so
-repeats of one in a request are an N+1.
-
-An N+1 needs at least two rows in the loop, whatever the loop is over. One user
-with ten posts runs `user.posts.all()` once; two users with a post each run it
-twice. With one row, nothing repeats, and `assert_no_n_plus_one` passes whatever
-the code does. Seed two or more, and if the loop branches, enough for one
-branch to run twice.
-
 Preload, and it passes:
 
 ```python
@@ -40,6 +23,27 @@ with assert_no_n_plus_one():
     for user in User.objects.prefetch_related("posts"):
         list(user.posts.all())
 ```
+
+**Seed at least two rows for the loop, whatever it's over.** One user with ten
+posts runs `user.posts.all()` once; two users with a post each run it twice.
+With one row, nothing repeats, and `assert_no_n_plus_one` passes whatever the
+code does. If the loop branches, seed enough for one branch to run twice.
+
+
+## What counts as an N+1
+
+An N+1 is the same read, repeated from the same call stack: two or more SELECTs
+with the same SQL once values become `?`, run from the same lines of your code,
+on the same database. A loop over an unloaded relation does that. So does a loop
+that calls `count()`, `exists()` or raw SQL for each row, or a function that
+recurses and queries at each level.
+
+The same lookup on two different lines isn't an N+1. Neither are writes, which
+are often repeated on purpose.
+
+Queries with no frame of your code, such as a generic view's template under a
+live server, share an empty call stack, so repeats of one in a request are an
+N+1.
 
 
 ## Narrowing

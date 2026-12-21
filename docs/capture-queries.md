@@ -2,8 +2,8 @@
 
 [README](../README.md) · [assertions](assertions.md) · [assert_no_n_plus_one](n-plus-one.md) · [capture_queries](capture-queries.md) · [comparison](comparison.md)
 
-For assertions the others don't cover, `capture_queries` returns the block's
-queries. Every assertion also returns them from `with ... as`:
+`capture_queries` returns the block's queries, for anything the assertions don't
+cover. Every assertion also returns them from `with ... as`:
 
 ```python
 with capture_queries() as queries:
