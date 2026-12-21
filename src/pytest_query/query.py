@@ -8,7 +8,7 @@ from typing import Any
 
 from . import sql as SQL
 from .errors import hide_own_errors
-from .targets import TableTarget, checked_table, same_table
+from .targets import Table, same_table
 
 __all__ = ["Query"]
 
@@ -65,12 +65,11 @@ class Query:
         recursion shares one call stack."""
         return tuple(dict.fromkeys(self.stack))
 
-    def touches(self, target: TableTarget, *, writes: bool = False) -> bool:
-        """A table name, model or Table. writes: only the tables the query
-        writes, not ones it reads in a subquery or join."""
-        t = checked_table(target)
+    def _touches(self, table: Table, *, writes: bool = False) -> bool:
+        """writes: only the tables the query writes, not ones it reads in a
+        subquery or join."""
         names = self.write_tables if writes else self.tables
-        return t.matches_database(self.database) and any(same_table(t.name, n) for n in names)
+        return table.matches_database(self.database) and any(same_table(table.name, n) for n in names)
 
     def __repr__(self) -> str:
         return f"<Query {self.sql!r}>"

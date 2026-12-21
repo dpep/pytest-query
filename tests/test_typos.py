@@ -71,14 +71,12 @@ def test_a_statement_keyword_that_names_a_models_table_is_allowed(monkeypatch):
 
 def test_touching_refuses_what_the_assertions_refuse():
     queries = Queries([Query("SELECT * FROM store_author")])
-    query = queries[0]
-    for touching in (queries.touching, query.touches):
-        with pytest.raises(ValueError, match="did you mean 'store_author'"):
-            touching("store_authr")
-        with pytest.raises(ValueError, match="can't be a table name"):
-            touching("FROM store_author")
-        with pytest.raises(ValueError, match="is a SQL keyword"):
-            touching("SELECT")
+    with pytest.raises(ValueError, match="did you mean 'store_author'"):
+        queries.touching("store_authr")
+    with pytest.raises(ValueError, match="can't be a table name"):
+        queries.touching("FROM store_author")
+    with pytest.raises(ValueError, match="is a SQL keyword"):
+        queries.touching("SELECT")
     assert queries.touching("store_author") == queries
     with pytest.raises(TypeError, match=r"to match SQL, use matching\(re\.compile\('x'\)\)"):
         queries.touching(re.compile("x"))

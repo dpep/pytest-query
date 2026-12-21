@@ -173,7 +173,7 @@ def _key(target):
 def _hit(query, key, writes=False) -> bool:
     if is_pattern(key):
         return key.search(query.sql_without_comments) is not None
-    return query.touches(key, writes=writes)
+    return query._touches(key, writes=writes)
 
 
 def _literal(key) -> str:
@@ -461,7 +461,7 @@ class _QueryAssertion(_Assertion):
             return ""
         anywhere = Table(key.name)
         counts = Counter(
-            q.database for q in self.scope if q.touches(anywhere, writes=self.writes) and not _hit(q, key, self.writes)
+            q.database for q in self.scope if q._touches(anywhere, writes=self.writes) and not _hit(q, key, self.writes)
         )
         return ", ".join(f"{n} on {database}" for database, n in counts.items())
 

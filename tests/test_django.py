@@ -526,7 +526,7 @@ def test_known_tables_are_the_models_tables_not_the_databases():
 def test_a_model_in_another_schema_is_its_schema_qualified_table():
     from pytest_query.backends import django
 
-    assert Query('SELECT * FROM "reporting"."orders"').touches(Report)
+    assert len(Queries([Query('SELECT * FROM "reporting"."orders"')]).touching(Report)) == 1
     assert "reporting.orders" in django.known_tables()
 
 

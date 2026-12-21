@@ -70,7 +70,7 @@ class Queries(Sequence[Query]):
     def touching(self, target: TableTarget) -> Queries:
         """Queries on a table name or model."""
         t = checked_table(target)
-        return self._narrow(q for q in self._queries if q.touches(t, writes=self._writes))
+        return self._narrow(q for q in self._queries if q._touches(t, writes=self._writes))
 
     def matching(self, pattern: Pattern) -> Queries:
         """A compiled regex (searched), or a str matched as a substring of the

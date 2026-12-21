@@ -16,16 +16,16 @@ def test_same_table():
 def test_table_names_match_ignoring_case_as_unquoted_sql_names_do():
     assert same_table("users", "USERS")
     assert same_table("Public.Users", "users")
-    assert Query("SELECT * FROM USERS").touches("users")
+    assert len(Queries([Query("SELECT * FROM USERS")]).touching("users")) == 1
 
 
 def test_a_model_matches_only_its_databases():
     on_default = Query('SELECT * FROM "users"', database="default")
     on_replica = Query('SELECT * FROM "users"', database="replica")
     model = Table("users", frozenset({"default"}))
-    assert on_default.touches(model)
-    assert not on_replica.touches(model)
-    assert on_replica.touches("users")  # a table name matches any database
+    queries = Queries([on_default, on_replica])
+    assert queries.touching(model) == [on_default]
+    assert queries.touching("users") == queries  # a table name matches any database
 
 
 def test_n_plus_ones_are_per_database_and_run():
