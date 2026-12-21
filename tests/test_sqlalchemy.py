@@ -2,8 +2,8 @@ import asyncio
 import re
 
 import pytest
-from sqlalchemy import ForeignKey, Integer, String, create_engine, event, select, text, update
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, selectinload
+from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table, create_engine, event, select, text, update
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, registry, relationship, selectinload
 from sqlalchemy.pool import StaticPool
 
 from pytest_query import (
@@ -224,6 +224,15 @@ def test_known_tables_are_the_mapped_tables_not_the_databases():
         known = sqlalchemy.known_tables()
     assert {"authors", "books"} <= known
     assert "raw_things" not in known
+
+
+def test_a_class_mapped_to_another_metadatas_table_is_known():
+    from pytest_query.backends import sqlalchemy
+
+    table = Table("legacy_things", MetaData(), Column("id", Integer, primary_key=True))
+    mapped = registry()
+    mapped.map_imperatively(type("Legacy", (), {}), table)
+    assert "legacy_things" in sqlalchemy.known_tables()
 
 
 def test_a_table_name_target_leaves_the_database_alone():

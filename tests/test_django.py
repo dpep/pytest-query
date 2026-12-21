@@ -523,6 +523,19 @@ def test_known_tables_are_the_models_tables_not_the_databases():
     assert "raw_things" not in known
 
 
+def test_no_models_are_known_until_django_loads_them(monkeypatch):
+    from django.apps import apps
+
+    monkeypatch.setattr(apps, "models_ready", False)
+    monkeypatch.setattr(apps, "ready", False)
+    apps.clear_cache()
+    try:
+        assert Queries().touching("ordres") == []
+    finally:
+        monkeypatch.undo()
+        apps.clear_cache()
+
+
 def test_a_model_in_another_schema_is_its_schema_qualified_table():
     from pytest_query.backends import django
 

@@ -74,7 +74,7 @@ def _models():
         from django.conf import settings
     except ImportError:
         return []
-    if not settings.configured:
+    if not (settings.configured and apps.models_ready):
         return []
     return apps.get_models(include_auto_created=True)
 

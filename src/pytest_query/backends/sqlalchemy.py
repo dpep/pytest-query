@@ -24,8 +24,13 @@ def install() -> bool:
 
 
 def known_tables() -> set[str]:
-    """The tables of every mapped registry."""
-    return {table.fullname for registry in _registries() for table in registry.metadata.tables.values()}
+    """The tables of every mapped registry, and of classes mapped to another
+    MetaData's."""
+    found = set()
+    for registry in _registries():
+        found.update(table.fullname for table in registry.metadata.tables.values())
+        found.update(table.fullname for mapper in registry.mappers for table in mapper.tables)
+    return found
 
 
 def models_named(name: str) -> list[type]:
