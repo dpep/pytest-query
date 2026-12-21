@@ -64,6 +64,7 @@ only-include = ["src", "tests", "docs", "CHANGELOG.md", "LICENSE.txt", "README.m
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tests.django_app.settings"
+pythonpath = ["."]  # for tests.django_app
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib", "--strict-markers"]
 xfail_strict = true
