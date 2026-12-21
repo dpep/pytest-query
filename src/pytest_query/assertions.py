@@ -2,7 +2,8 @@
 block's queries and checks them when the block exits.
 
 Every target normalizes to a key, a Table or a compiled regex over the SQL,
-with an expected count: an int, a (min, max) tuple, or None ("at least once").
+with an expected count: (min, max), max None for no limit, or None ("at least
+once").
 """
 
 from __future__ import annotations
@@ -46,14 +47,13 @@ def assert_queries(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """The block queries the database, or each target at least once.
 
     A target is a table name, a model, or a compiled regex searched in the
-    SQL. Give one count (exactly, at_least, at_most, between) for the whole
-    block or a single target, or per-target counts in a dict::
+    SQL. Count the whole block or a single target with exactly, or with
+    at_least and at_most, alone or together. Per-target counts go in a dict::
 
         with assert_queries(): ...
         with assert_queries("users", Order): ...
@@ -61,8 +61,8 @@ def assert_queries(
         with assert_queries(at_most=5): ...
         with assert_queries({"users": 1, Order: (1, 3)}): ...
     """
-    counts = {"exactly": exactly, "at_least": at_least, "at_most": at_most, "between": between}
-    return _QueryAssertion("assert_queries", targets, counts=counts, matching=matching)
+    count = _count(exactly, at_least, at_most)
+    return _QueryAssertion("assert_queries", targets, count=count, matching=matching)
 
 
 def assert_no_queries(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
@@ -75,7 +75,6 @@ def assert_only_queries(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """Like assert_queries, and every query is on a listed table or matches
@@ -87,8 +86,8 @@ def assert_only_queries(
             "assert_only_queries can't be narrowed with matching; to also allow queries matching a pattern, "
             f"list it as a target: assert_only_queries(..., {_literal(pattern)})"
         )
-    counts = {"exactly": exactly, "at_least": at_least, "at_most": at_most, "between": between}
-    return _QueryAssertion("assert_only_queries", targets, counts=counts, only=True)
+    count = _count(exactly, at_least, at_most)
+    return _QueryAssertion("assert_only_queries", targets, count=count, only=True)
 
 
 def assert_writes(
@@ -96,13 +95,12 @@ def assert_writes(
     exactly: int | None = None,
     at_least: int | None = None,
     at_most: int | None = None,
-    between: tuple[int | None, int | None] | None = None,
     matching: Pattern | None = None,
 ) -> _QueryAssertion:
     """Like assert_queries, counting only inserts, updates and deletes. A table
     target counts only statements that write it."""
-    counts = {"exactly": exactly, "at_least": at_least, "at_most": at_most, "between": between}
-    return _QueryAssertion("assert_writes", targets, counts=counts, writes=True, matching=matching)
+    count = _count(exactly, at_least, at_most)
+    return _QueryAssertion("assert_writes", targets, count=count, writes=True, matching=matching)
 
 
 def assert_no_writes(*targets: Target, matching: Pattern | None = None) -> _QueryAssertion:
@@ -160,9 +158,30 @@ def _int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _range(value) -> tuple[int, int | None] | None:
-    """A (min, max) count, None for no limit on either side, as (min, max)
-    with min an int; None if it isn't one."""
+def _count(exactly, at_least, at_most) -> tuple[int, int | None] | None:
+    """The count arguments as (min, max); None if none is given."""
+    given = {k: v for k, v in [("exactly", exactly), ("at_least", at_least), ("at_most", at_most)] if v is not None}
+    for kwarg, value in given.items():
+        if not _int(value):
+            hint = "; for a range, combine at_least and at_most" if isinstance(value, (tuple, range)) else ""
+            raise ValueError(f"{kwarg} must be a non-negative int, got {value!r}{hint}")
+    if not given:
+        return None
+    if exactly is not None:
+        others = ", ".join(f"{k}={v}" for k, v in given.items() if k != "exactly")
+        if others:
+            raise ValueError(f"exactly={exactly} can't be combined with {others}")
+        return exactly, exactly
+    if at_most is not None and (at_least or 0) > at_most:
+        raise ValueError(f"at_least={at_least} is more than at_most={at_most}, so no count could satisfy both")
+    return at_least or 0, at_most
+
+
+def _bounds(value) -> tuple[int, int | None] | None:
+    """A dict's count, an int or a (min, max) with None for no limit on either
+    side, as (min, max); None if it isn't one."""
+    if _int(value):
+        return value, value
     if not (isinstance(value, tuple) and len(value) == 2 and all(b is None or _int(b) for b in value)):
         return None
     lo, hi = value[0] or 0, value[1]
@@ -196,7 +215,7 @@ class _Assertion(Block):
 
 
 class _QueryAssertion(_Assertion):
-    def __init__(self, name, targets, counts=None, negate=False, only=False, writes=False, matching=None):
+    def __init__(self, name, targets, count=None, negate=False, only=False, writes=False, matching=None):
         self.name = name
         self.negate = negate
         self.only = only
@@ -212,8 +231,8 @@ class _QueryAssertion(_Assertion):
                 if negate:
                     self._refuse_counts(target)
                 self.dict_given = self.dict_given or bool(target)
-                for t, count in target.items():
-                    self._expect(t, self._validate_count(t, count))
+                for t, wanted in target.items():
+                    self._expect(t, self._validate_count(t, wanted))
             else:
                 self._expect(target, None)
 
@@ -222,9 +241,8 @@ class _QueryAssertion(_Assertion):
                 "assert_only_queries needs at least one table or pattern; use assert_no_queries() to forbid every query"
             )
 
-        given = {k: v for k, v in (counts or {}).items() if v is not None}
-        if given:
-            self._set_count(given)
+        if count is not None:
+            self._set_count(count)
 
     # --- setup -------------------------------------------------------
 
@@ -247,9 +265,7 @@ class _QueryAssertion(_Assertion):
         )
 
     def _validate_count(self, target, count):
-        if _int(count):
-            return count
-        bounds = _range(count)
+        bounds = _bounds(count)
         if bounds:
             return bounds
         raise ValueError(
@@ -257,64 +273,19 @@ class _QueryAssertion(_Assertion):
             f"got {count!r}"
         )
 
-    def _set_count(self, given):
+    def _set_count(self, count):
         if self.dict_given or len(self.expected) > 1:
-            example = ", ".join(f"{_literal(k)}: {self._count_literal(given)}" for k in self.expected)
+            lo, hi = count
+            written = repr(lo) if lo == hi else repr(count)
+            example = ", ".join(f"{_literal(k)}: {written}" for k in self.expected)
             raise ValueError(
                 f"a count applies to one target; put per-target counts in a dict instead, e.g. "
                 f"{self.name}({{{example}}})"
             )
-
-        bounds = []
-        for kwarg, value in given.items():
-            if kwarg == "between":
-                between = _range(value)
-                if not between:
-                    raise ValueError(
-                        f"between needs a (min, max) tuple of non-negative ints, the smaller first, None for no limit, "
-                        f"got {value!r}"
-                    )
-                bounds.append(between)
-            else:
-                if not _int(value):
-                    hint = f"; for a range, use between={value!r}" if isinstance(value, tuple) else ""
-                    raise ValueError(f"{kwarg} must be a non-negative int, got {value!r}{hint}")
-                bounds.append({"exactly": (value, value), "at_least": (value, None), "at_most": (0, value)}[kwarg])
-
-        if len(bounds) > 1:
-            self._refuse_two_counts(given, bounds)
-
-        lo, hi = bounds[0]
-        count = lo if lo == hi else (lo, hi)
         if self.expected:
             self.expected[next(iter(self.expected))] = count
         else:
             self.total = count
-
-    def _refuse_two_counts(self, given, bounds):
-        """Two counts would leave which one wins unclear. When both can hold,
-        name the one count that says so."""
-        written = ", ".join(f"{k}={v!r}" for k, v in given.items())
-        head = f"{self.name} takes one count, and got {written}"
-        lo = max(b[0] for b in bounds)
-        highs = [b[1] for b in bounds if b[1] is not None]
-        hi = min(highs) if highs else None
-        if hi is not None and lo > hi:
-            raise ValueError(f"{head}, which can't both hold; give it one count")
-        if lo == hi:
-            raise ValueError(f"{head}; use exactly={lo}")
-        if hi is None:
-            raise ValueError(f"{head}; use at_least={lo}")
-        if lo == 0:
-            raise ValueError(f"{head}; use at_most={hi}")
-        raise ValueError(f"{head}; use between=({lo}, {hi})")
-
-    @staticmethod
-    def _count_literal(given):
-        kwarg, value = next(iter(given.items()))
-        return {"exactly": repr(value), "at_least": f"({value!r}, None)", "at_most": f"(0, {value!r})"}.get(
-            kwarg, repr(value)
-        )
 
     # --- checking ----------------------------------------------------
 
@@ -396,7 +367,7 @@ class _QueryAssertion(_Assertion):
         for key, count in self.expected.items():
             if key in self.failing:
                 elsewhere = self._elsewhere(key)
-                status = f"expected {_phrase(count if count is not None else (1, None))}"
+                status = f"expected {_phrase(count)}"
                 status += f"; {elsewhere}" if elsewhere else ""
             else:
                 status = "ok"
@@ -464,20 +435,14 @@ class _QueryAssertion(_Assertion):
             key, count = next(iter(self.expected.items()))
             return f"{key!r}{matching} {_phrase(count)}"
 
-        words = [
-            f"{key!r} {_phrase(count if count is not None else (1, None))}" for key, count in self.expected.items()
-        ]
+        words = [f"{key!r} {_phrase(count)}" for key, count in self.expected.items()]
         counting = f", counting queries{matching}" if self.pattern is not None else ""
         return f"{F.sentence(words, joiner)}{counting}"
 
 
 def _satisfied(count, actual) -> bool:
-    if count is None:
-        return actual > 0
-    if isinstance(count, tuple):
-        lo, hi = count
-        return actual >= lo and (hi is None or actual <= hi)
-    return actual == count
+    lo, hi = count or (1, None)
+    return actual >= lo and (hi is None or actual <= hi)
 
 
 def _label(key):
@@ -486,17 +451,14 @@ def _label(key):
 
 
 def _phrase(count) -> str:
-    if isinstance(count, int):
-        return f"exactly {F.pluralize(count, 'time')}"
-    lo, hi = count
-    lo = lo or 0
+    lo, hi = count or (1, None)
+    if lo == hi:
+        return f"exactly {F.pluralize(lo, 'time')}"
     if hi is None:
         return "any number of times" if lo == 0 else f"at least {F.pluralize(lo, 'time')}"
     if lo == 0:
         return f"at most {F.pluralize(hi, 'time')}"
-    if lo == hi:
-        return f"exactly {F.pluralize(lo, 'time')}"
-    return f"{lo} to {hi} times"
+    return f"between {lo} and {hi} times"
 
 
 # --- N+1 -----------------------------------------------------------------

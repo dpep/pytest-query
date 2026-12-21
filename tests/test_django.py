@@ -79,7 +79,7 @@ def test_counts(user):
         checkout(user)
     with assert_queries(at_least=2):
         checkout(user)
-    with assert_queries(between=(3, 4)), assert_queries(between=(3, None)), assert_queries(between=(None, 4)):
+    with assert_queries(at_least=3, at_most=4), assert_queries({"orders": (None, 2), "users": (1, 3)}):
         checkout(user)
     with assert_queries(Order, exactly=2):
         checkout(user)
@@ -88,6 +88,9 @@ def test_counts(user):
     with assert_queries(MappingProxyType({"users": 1, Order: 2})):
         checkout(user)
 
+    with fails(r"to query the database between 1 and 3 times, but it made 4 queries"):  # noqa: SIM117
+        with assert_queries(at_least=1, at_most=3):
+            checkout(user)
     with (
         fails(r"expected block to query 'orders' exactly 1 time, but it queried 'orders' 2 times"),
         assert_queries(Order, exactly=1),
@@ -330,13 +333,11 @@ def test_refusals():
         assert_queries("users", "orders", exactly=1)
     with pytest.raises(ValueError, match=r"a count applies to one target"):
         assert_queries({"users": 1}, exactly=1)
-    with pytest.raises(ValueError, match=r"use between=\(2, 5\)"):
-        assert_queries(at_least=2, at_most=5)
-    with pytest.raises(ValueError, match=r"use exactly=3"):
-        assert_queries(at_least=3, at_most=3)
-    with pytest.raises(ValueError, match=r"can't both hold"):
-        assert_queries(exactly=1, at_least=2)
-    with pytest.raises(ValueError, match=r"for a range, use between=\(1, 2\)"):
+    with pytest.raises(ValueError, match=r"exactly=1 can't be combined with at_least=1, at_most=2"):
+        assert_queries(exactly=1, at_least=1, at_most=2)
+    with pytest.raises(ValueError, match=r"at_least=5 is more than at_most=2"):
+        assert_queries(at_least=5, at_most=2)
+    with pytest.raises(ValueError, match=r"for a range, combine at_least and at_most"):
         assert_queries(exactly=(1, 2))
     with pytest.raises(ValueError, match=r"count for 'users' must be"):
         assert_queries({"users": -1})
