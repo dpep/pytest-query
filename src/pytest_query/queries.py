@@ -54,6 +54,12 @@ class Queries(Sequence[Query]):
         return list(dict.fromkeys(t for q in self._queries for t in (q.write_tables if self._writes else q.tables)))
 
     @property
+    def fingerprints(self) -> list[str]:
+        """Each query's SQL with values replaced by ?, in order: the same from
+        run to run, for a snapshot."""
+        return [q.fingerprint for q in self._queries]
+
+    @property
     def reads(self) -> Queries:
         return Queries([q for q in self._queries if q.is_read])
 

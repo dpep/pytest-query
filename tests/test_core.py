@@ -62,6 +62,12 @@ def test_targets_that_no_query_matches_both_of_do_not_overlap(a, b):
     assert not a.overlaps(b)
 
 
+def test_fingerprints_keep_order_and_repeats():
+    queries = Queries([Query(f"SELECT * FROM {table} WHERE id = 1") for table in ("b", "a", "b")])
+    a, b = "SELECT * FROM a WHERE id = ?", "SELECT * FROM b WHERE id = ?"
+    assert queries.fingerprints == [b, a, b]
+
+
 def test_queries_with_no_call_site_of_yours_can_be_an_n_plus_one():
     # e.g. a generic ListView's template, on a live server's thread
     query = Query("SELECT * FROM posts WHERE user_id = 1")
