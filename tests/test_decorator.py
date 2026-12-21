@@ -2,6 +2,7 @@
 the block."""
 
 import asyncio
+import functools
 import inspect
 
 import pytest
@@ -89,6 +90,30 @@ def test_a_class_is_refused():
     # wrapped in a function, a test class would never be collected
     with pytest.raises(TypeError, match="decorate its methods instead of the class TestThings"):
         assert_no_queries()(type("TestThings", (), {}))
+
+
+def test_a_property_is_refused():
+    # read as an attribute, the wrapper would never be called
+    for wrapped in (property(len), functools.cached_property(len)):
+        message = f"move this below @{type(wrapped).__name__}, onto the function it wraps"
+        for decorator in (assert_no_queries(), pytest_query.ignore_queries("x")):
+            with pytest.raises(TypeError, match=message):
+                decorator(wrapped)
+
+
+def test_an_object_whose_call_runs_later_is_refused():
+    class Job:
+        async def __call__(self):
+            pass
+
+    class Rows:
+        def __call__(self):
+            yield
+
+    for callable_object in (Job(), Rows()):
+        name = type(callable_object).__name__
+        with pytest.raises(TypeError, match=f"decorate the __call__ method of {name} instead of the object"):
+            assert_no_queries()(callable_object)
 
 
 TRACEBACK_TEST = """

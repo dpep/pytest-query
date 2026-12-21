@@ -32,6 +32,11 @@ class Block:
             return cast("_F", type(func)(self(func.__func__)))
         if isinstance(func, type):
             raise TypeError(f"decorate its methods instead of the class {func.__name__}")
+        if not callable(func):
+            raise TypeError(f"move this below @{type(func).__name__}, onto the function it wraps")
+        call = type(func).__call__
+        if inspect.iscoroutinefunction(call) or inspect.isasyncgenfunction(call) or inspect.isgeneratorfunction(call):
+            raise TypeError(f"decorate the __call__ method of {type(func).__name__} instead of the object")
         return _decorate(self, func)
 
     def __enter__(self) -> Any:
