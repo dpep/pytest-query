@@ -275,7 +275,7 @@ def test_capture_queries(user):
     assert len(queries.reads) == 1
     assert queries[0].operation == "select"
     assert queries[0].database == "default"
-    assert queries[0].source.startswith("tests/django_app/models.py:")
+    assert queries[0].call_site.startswith("tests/django_app/models.py:")
     assert queries[1].fingerprint.startswith('INSERT INTO "orders"')
 
 
@@ -432,9 +432,9 @@ def test_a_request_is_one_run_however_it_ends(client, user):
             b"".join(client.get(f"/stream?pk={user.pk}").streaming_content)
         User.objects.first()
     first, second, *streams, outside = queries
-    assert first.run == second.run is not None
-    assert len({q.run for q in streams}) == 2  # each request its own run
-    assert outside.run is None  # nothing leaked from the unread stream
+    assert first._run == second._run is not None
+    assert len({q._run for q in streams}) == 2  # each request its own run
+    assert outside._run is None  # nothing leaked from the unread stream
     unread.close()
 
 
@@ -458,7 +458,7 @@ def test_an_async_stream_is_read_in_its_request(async_client):
 
     with capture_queries() as queries:
         assert asyncio.run(read()) == b"ada"
-    assert queries[0].run is not None
+    assert queries[0]._run is not None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -473,9 +473,9 @@ def test_async_queries_keep_the_call_site_that_awaited_them(async_client):
         return queries
 
     orm, _, view = asyncio.run(load())
-    assert re.fullmatch(r"tests/test_django\.py:\d+ in load", orm.source)
-    assert view.backtrace[0].startswith("tests/django_app/urls.py:")
-    assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.backtrace)
+    assert re.fullmatch(r"tests/test_django\.py:\d+ in load", orm.call_site)
+    assert view.stack[0].startswith("tests/django_app/urls.py:")
+    assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.stack)
 
 
 def test_known_tables_are_the_models_tables_not_the_databases():

@@ -30,12 +30,12 @@ def test_a_model_matches_only_its_databases():
 
 def test_n_plus_ones_are_per_database_and_run():
     def q(database="default", run=None):
-        return Query("SELECT * FROM posts WHERE user_id = 1", database=database, backtrace=("app.py:1 in f",), run=run)
+        return Query("SELECT * FROM posts WHERE user_id = 1", database=database, stack=("app.py:1 in f",), _run=run)
 
     assert len(Queries([q(), q()]).n_plus_ones) == 1
     assert Queries([q(), q("replica")]).n_plus_ones == []
     assert Queries([q(run=1), q(run=2)]).n_plus_ones == []
-    assert Queries([q(run=1), q(run=1)]).n_plus_ones[0][0].run == 1
+    assert Queries([q(run=1), q(run=1)]).n_plus_ones[0][0]._run == 1
 
 
 @pytest.mark.parametrize(
@@ -68,9 +68,10 @@ def test_queries_with_no_call_site_of_yours_can_be_an_n_plus_one():
     assert len(Queries([query, query]).n_plus_ones) == 1
 
 
-def test_recursion_shares_a_call_stack():
-    query = Query("SELECT 1", backtrace=("a.py:2 in walk", "a.py:2 in walk", "a.py:9 in main"))
-    assert query.call_stack == ("a.py:2 in walk", "a.py:9 in main")
+def test_each_level_of_a_recursion_shares_a_call_stack():
+    main, walk = "a.py:9 in main", "a.py:2 in walk"
+    levels = [Query("SELECT * FROM posts WHERE id = 1", stack=(*[walk] * depth, main)) for depth in (1, 2)]
+    assert len(Queries(levels).n_plus_ones) == 1
 
 
 def test_listing_names_databases_when_there_are_several(monkeypatch):
@@ -89,9 +90,9 @@ def test_a_nested_run_leaves_the_outer_one_running():
             record("SELECT * FROM users")
         record("SELECT * FROM users")
     request, task, rest_of_request, outside = queries
-    assert rest_of_request.run == request.run is not None
-    assert task.run not in (None, request.run)
-    assert outside.run is None
+    assert rest_of_request._run == request._run is not None
+    assert task._run not in (None, request._run)
+    assert outside._run is None
 
 
 def test_bytes_sql_is_decoded():

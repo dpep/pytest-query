@@ -19,7 +19,7 @@ def listing(queries, marked=()) -> str:
     entries = []
     for q in queries:
         marker = "*" if any(q is m for m in marked) else "-"
-        entries.append(entry(f"  {marker} {line(q, databases=databases, me=me)}", q.backtrace[:1]))
+        entries.append(entry(f"  {marker} {line(q, databases=databases, me=me)}", q.stack[:1]))
     return "\n".join(entries)
 
 
@@ -41,7 +41,7 @@ def with_database(text, query, databases) -> str:
 def group(queries) -> str:
     """An N+1 group: its size, the shared fingerprint and the full call site."""
     first = queries[0]
-    return entry(f"  {len(queries)}x {first.fingerprint}", first.call_stack)
+    return entry(f"  {len(queries)}x {first.fingerprint}", first._call_stack)
 
 
 def line(query, databases=False, me=None) -> str:
@@ -60,7 +60,7 @@ def _params(query) -> str:
     params = query.params
     if params is None or (hasattr(params, "__len__") and len(params) == 0):
         return ""
-    if query.many:
+    if query._many:
         return f"[{pluralize(len(params), 'row')}]"
     if isinstance(params, dict):
         return repr({k: _plain(v) for k, v in params.items()})

@@ -24,11 +24,11 @@ class Query:
 
     sql: str
     params: Any = None
-    many: bool = False
     database: str | None = None
-    backtrace: tuple[str, ...] = ()
+    stack: tuple[str, ...] = ()  # the lines of your code that ran it, nearest first
     thread: int = field(default_factory=threading.get_ident)
-    run: int | None = None  # the request or task it ran in, as an id; None outside one
+    _many: bool = False  # an executemany: params is its rows
+    _run: int | None = None  # the request or task it ran in, as an id; None outside one
 
     sql_without_comments: str = field(init=False)
     operation: str = field(init=False)
@@ -55,15 +55,15 @@ class Query:
         return self.operation == "select" and not self.is_write
 
     @property
-    def source(self) -> str | None:
+    def call_site(self) -> str | None:
         """The nearest line of your code that ran it."""
-        return self.backtrace[0] if self.backtrace else None
+        return self.stack[0] if self.stack else None
 
     @property
-    def call_stack(self) -> tuple[str, ...]:
-        """The backtrace with re-entered lines dropped, so each level of a
+    def _call_stack(self) -> tuple[str, ...]:
+        """The stack with re-entered lines dropped, so each level of a
         recursion shares one call stack."""
-        return tuple(dict.fromkeys(self.backtrace))
+        return tuple(dict.fromkeys(self.stack))
 
     def touches(self, target: TableTarget, *, writes: bool = False) -> bool:
         """A table name, model or Table. writes: only the tables the query

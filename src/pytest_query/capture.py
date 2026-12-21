@@ -90,11 +90,11 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     query = Query(
         sql=sql,
         params=params,
-        many=bool(many),
+        _many=bool(many),
         database=database,
-        backtrace=_call_site(outer_frame),
+        stack=_stack(outer_frame),
         thread=threading.get_ident(),
-        run=_run.get(),
+        _run=_run.get(),
     )
     # under the lock, so nothing lands in a capture after it closes
     with _lock:
@@ -167,7 +167,7 @@ def run(run: int | None = None) -> Iterator[int]:
         end_run(token)
 
 
-# --- call site -----------------------------------------------------------
+# --- stack ---------------------------------------------------------------
 
 _PACKAGE_DIR = os.path.dirname(os.path.realpath(__file__)) + os.sep
 _ROOT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg", "manage.py", "pytest.ini", "tox.ini", ".git")
@@ -263,7 +263,7 @@ def _frames(frame) -> tuple[tuple[str, int, str], ...]:
     return tuple(out)
 
 
-def _call_site(outer_frame=None) -> tuple:
+def _stack(outer_frame=None) -> tuple:
     """Your code's frames, innermost first, as "path:line in function"."""
     frames = [*_frames(sys._getframe(2)), *_frames(outer_frame), *_handed_from.get()]
 

@@ -79,7 +79,7 @@ class Queries(Sequence[Query]):
         one."""
         groups: dict[tuple[object, ...], list[Query]] = {}
         for q in self.reads:
-            groups.setdefault((q.fingerprint, q.call_stack, q.database, q.run), []).append(q)
+            groups.setdefault((q.fingerprint, q._call_stack, q.database, q._run), []).append(q)
         return [Queries(group) for group in groups.values() if len(group) > 1]
 
     def __repr__(self) -> str:

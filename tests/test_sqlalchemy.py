@@ -85,7 +85,7 @@ def test_capture(session):
         session.execute(text("SELECT id FROM books WHERE title = :t"), {"t": "hello"}).all()
     assert queries.tables == ["books"]
     assert queries[0].fingerprint == "SELECT id FROM books WHERE title = ?"
-    assert queries[0].source.startswith("tests/test_sqlalchemy.py:")
+    assert queries[0].call_site.startswith("tests/test_sqlalchemy.py:")
 
 
 def test_savepoints_are_ignored(session):
@@ -156,8 +156,8 @@ def test_asyncio_queries_have_call_sites():
         return queries
 
     queries = asyncio.run(run())
-    assert queries[0].source.startswith("tests/test_sqlalchemy.py:")
-    assert queries[0].source.endswith(" in lookup")
+    assert queries[0].call_site.startswith("tests/test_sqlalchemy.py:")
+    assert queries[0].call_site.endswith(" in lookup")
 
 
 def test_engines_on_one_database_are_one_database(tmp_path):
