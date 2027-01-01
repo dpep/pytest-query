@@ -216,7 +216,9 @@ Testing a web app, such as FastAPI? Put one request in each
 - **So does whatever the block sets off**: signals, `on_commit` callbacks that
   run inside it, and queries from other threads, such as a live server's.
 - **Transactions don't count**: BEGIN, COMMIT, ROLLBACK and savepoints are
-  ignored, so `atomic()` and `TestCase` can't break a count.
+  ignored, so `atomic()` and `TestCase` can't break a count. `assertNumQueries`
+  counts them, so [expect lower counts](https://github.com/dpep/pytest-query/blob/main/docs/comparison.md#migrating-from-assertnumqueries)
+  when you migrate.
 - **An N+1 needs at least two rows in the loop.** With one row, nothing repeats,
   and `assert_no_n_plus_one` passes whatever the code does.
 - **If the block raises, nothing is asserted**, and the exception propagates.

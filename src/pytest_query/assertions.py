@@ -444,7 +444,16 @@ class _QueryAssertion(_Assertion):
             head += f"\n{self._summary()}"
         else:
             head += f", but {self._observed()}"
-        return _lines(head, self._ignored() if too_few else "", self._listing())
+        if not too_few:
+            return _lines(head, self._listing())
+        return _lines(head, self._ignored(), self._savepoints(), self._listing())
+
+    def _savepoints(self) -> str:
+        """Why a total carried over from assertNumQueries comes up short."""
+        n = self._capture.savepoints
+        if not n or self.total is None or self._narrowed():
+            return ""
+        return f"{F.pluralize(n, 'savepoint statement')} not counted"
 
     def _summary(self):
         lines = []

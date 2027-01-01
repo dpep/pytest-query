@@ -5,7 +5,8 @@
 - **`assertNumQueries`, pytest-django's `django_assert_num_queries` and
   `django_assert_max_num_queries`** count every query on one database.
   `assert_queries(exactly=n)` and `assert_queries(at_most=n)` do the same across
-  every database, and the failure says which line made each query.
+  every database, leaving out transaction statements, and the failure says which
+  line made each query. See [migrating](#migrating-from-assertnumqueries).
 - **django-assert-model-queries** checks an exact count per model and, by
   default, fails on a model you didn't list, as `assert_only_queries` does. Here
   a target can also be a table or a pattern, a count can be a range or left out,
@@ -19,3 +20,31 @@
 
 The zeal comparison is from running both on the same loops with django-zeal
 2.3.0, as of 2026-12-20.
+
+
+## Migrating from assertNumQueries
+
+| from | to |
+|---|---|
+| `self.assertNumQueries(n)`, `django_assert_num_queries(n)` | `assert_queries(exactly=n)` |
+| `django_assert_max_num_queries(n)` | `assert_queries(at_most=n)` |
+
+**Expect lower counts where the code uses `transaction.atomic()`.** Django counts
+savepoint statements, and pytest-query doesn't. Inside a test's own transaction,
+each `atomic()` block is a savepoint, which takes two statements: `SAVEPOINT` and
+`RELEASE SAVEPOINT`. So 16 queries with two `atomic()` blocks become 12. A
+failure says how many it left out:
+
+```
+expected block to query the database exactly 16 times, but it made 12 queries
+4 savepoint statements not counted
+```
+
+If the two numbers add up to the old count, use the new one. An `at_most` keeps
+passing, but is looser by that many until you lower it.
+
+In a `TransactionTestCase` or `django_db(transaction=True)` test, Django also
+counts `BEGIN` and `COMMIT`. pytest-query leaves those out too, and the failure
+doesn't mention them.
+
+A count can go up instead: queries on other databases and threads count here.

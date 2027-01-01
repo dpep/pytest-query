@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import re
 import threading
 from types import MappingProxyType
@@ -317,6 +318,26 @@ def test_transactions_are_ignored(user):
         with transaction.atomic():  # a savepoint
             User.objects.create(name="x")
         User.objects.create(name="y")
+
+
+def test_a_total_that_comes_up_short_says_how_many_savepoint_statements_django_would_count(
+    user, django_assert_num_queries
+):
+    def work():
+        with transaction.atomic():
+            User.objects.first()
+        with contextlib.suppress(ZeroDivisionError), transaction.atomic():
+            1 / 0  # noqa: B018
+
+    with django_assert_num_queries(6):
+        work()
+    with fails(r"but it made 1 query\n5 savepoint statements not counted\n  \* SELECT"), assert_queries(exactly=6):
+        work()
+
+    for assertion in (assert_queries(exactly=0), assert_queries("orders"), assert_writes(exactly=1)):
+        with fails() as failure, assertion:
+            work()
+        assert "savepoint" not in str(failure.value)
 
 
 @pytest.mark.ignore_queries(r'FROM "users"')
