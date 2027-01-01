@@ -128,6 +128,10 @@ Every query made while the block is open counts, except transactions and
   They're marked `(other thread)` too, with the line that awaited them.
 - schema changes and `PRAGMA`s. Run them before the block.
 
+Postgres `COPY` through psycopg's `cursor.copy()` doesn't count: it bypasses the
+`execute` calls that queries are recorded from. So `assert_no_writes` passes
+even when a `COPY` writes rows.
+
 To share an in-memory SQLite database with FastAPI's `TestClient`, create the
 SQLAlchemy engine with `poolclass=StaticPool` and
 `connect_args={"check_same_thread": False}`.

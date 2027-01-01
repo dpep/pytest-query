@@ -4,7 +4,8 @@ import threading
 from types import MappingProxyType
 
 import pytest
-from django.db import connection, transaction
+from asgiref.sync import sync_to_async
+from django.db import connection, connections, transaction
 
 from pytest_query import (
     Queries,
@@ -36,6 +37,19 @@ def users():
     for u in rows:
         Post.objects.create(user=u, title="hello")
     return rows
+
+
+def run_async(coro):
+    """asyncio.run, closing the connection the async ORM's worker thread would
+    otherwise hold open on the test database."""
+
+    async def run():
+        try:
+            return await coro
+        finally:
+            await sync_to_async(connections.close_all)()
+
+    return asyncio.run(run())
 
 
 def fails(message=None):
@@ -477,8 +491,8 @@ def test_a_request_is_one_run_however_it_ends(client, user):
 def test_async_client_and_async_orm_queries_run_on_another_thread(async_client):
     user = User.objects.create(name="ada")
     with capture_queries() as queries:
-        asyncio.run(async_client.get(f"/users/{user.pk}"))
-        asyncio.run(User.objects.afirst())
+        run_async(async_client.get(f"/users/{user.pk}"))
+        run_async(User.objects.afirst())
     assert len(queries) == 2
     assert all(q.thread != threading.get_ident() for q in queries)
 
@@ -492,7 +506,7 @@ def test_an_async_stream_is_read_in_its_request(async_client):
         return b"".join([chunk async for chunk in response.streaming_content])
 
     with capture_queries() as queries:
-        assert asyncio.run(read()) == b"ada"
+        assert run_async(read()) == b"ada"
     assert queries[0]._run is not None
 
 
@@ -507,7 +521,7 @@ def test_async_queries_keep_the_call_site_that_awaited_them(async_client):
             await async_client.get(f"/users/{user.pk}")
         return queries
 
-    orm, _, view = asyncio.run(load())
+    orm, _, view = run_async(load())
     assert re.fullmatch(r"tests/test_django\.py:\d+ in load", orm.call_site)
     assert view.stack[0].startswith("tests/django_app/urls.py:")
     assert any(re.fullmatch(r"tests/test_django\.py:\d+ in load", frame) for frame in view.stack)

@@ -18,6 +18,7 @@ classifiers = [
   "Development Status :: 3 - Alpha",
   "Framework :: Django",
   "Framework :: Django :: 5.2",
+  "Framework :: Django :: 6.0",
   "Framework :: Django :: 6.1",
   "Framework :: Pytest",
   "Intended Audience :: Developers",
@@ -53,6 +54,10 @@ dev = [
   "pytest-django >= 4.5",
   "ruff",
   "sqlalchemy[asyncio] >= 2.0",
+]
+postgres = [
+  "asyncpg",
+  "psycopg[binary] >= 3.1.12",
 ]
 
 [tool.hatch.version]

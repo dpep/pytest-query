@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Postgres is tested in CI, with psycopg and asyncpg. Rows written with psycopg's
+  `cursor.copy()` aren't counted; the assertions guide now says so.
+
 ## 0.1.1 (2026-12-21)
 
 - Per-target counts can be keywords, by table name:

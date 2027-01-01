@@ -54,7 +54,7 @@ pip install pytest-query
 ```
 
 It supports Python 3.11+, with Django 5.2+ or SQLAlchemy 2.0+. It reads SQLite,
-Postgres and MySQL syntax; CI runs on SQLite only.
+Postgres and MySQL syntax; CI runs on SQLite and Postgres.
 
 There's nothing to configure. Import an assertion and put the code under test in
 its block, with the setup outside:
@@ -281,7 +281,14 @@ python -m venv .venv
 script/check.sh
 ```
 
-`script/check.sh` runs the tests, `ruff check` and `ruff format --check`.
+`script/check.sh` runs the tests, `ruff check` and `ruff format --check`. The
+tests use SQLite; to run them on Postgres too:
+
+```sh
+docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18
+.venv/bin/pip install --group postgres
+TEST_DB=postgres PGHOST=localhost PGUSER=postgres script/check.sh
+```
 
 pytest-query is a sibling of the Ruby gem
 [rspec-query](https://github.com/dpep/rspec-query), and both read SQL the same
