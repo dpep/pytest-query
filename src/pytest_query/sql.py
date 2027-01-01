@@ -8,10 +8,11 @@ A port of rspec-query's RSpec::Query::SQL. Django's ``%s`` and
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass, field
 
-__all__ = ["fingerprint", "normalize", "operation", "strip_comments", "tables", "write_tables"]
+__all__ = ["columns", "fingerprint", "normalize", "operation", "strip_comments", "tables", "write_tables"]
 
 OPERATIONS = {
     "SELECT": "select",
@@ -86,6 +87,10 @@ SKIP = {
     "named": ("TABLE", "ONLY", "IF", "NOT", "EXISTS"),
     "ref": (),
 }
+
+# Words that make the bare word after them an alias or syntax, not a column:
+# AS x, NULLS LAST, AT TIME ZONE, FOR NO KEY UPDATE.
+NOT_BEFORE_COLUMN = ("AS", "NULLS", "AT", "TIME", "NO")
 
 _WS = " \t\r\n\f\v"
 _SPACE = re.compile(r"[ \t\r\n\f\v]+")
@@ -163,6 +168,13 @@ def write_tables(sql) -> list:
     TRUNCATE targets, including writes inside CTEs. Tables only read in a
     subquery, join or USING are left out."""
     return _walk(sql)[1]
+
+
+def columns(sql) -> list:
+    """The columns a statement names, as unique (table, column) pairs, with
+    "*" for every column of a table. Aliases are resolved. A column with no
+    qualifier is paired with each table in scope: it could be any of theirs."""
+    return _uniq(pair for reading in _readings(sql) for pair in _TableWalker(reading.tokens).columns())
 
 
 def operation(sql) -> str:
@@ -455,6 +467,7 @@ class _Frame:
     kind: str  # "query" (subquery or CTE body), "list" (parenthesized join) or "expr"
     resume: str | None = None
     cte: str | None = None
+    id: int = field(default_factory=itertools.count(1).__next__)
 
 
 class _TableWalker:
@@ -480,6 +493,9 @@ class _TableWalker:
         self.assign = None  # mysql multi-table UPDATE's SET list
         self.aliases = {}  # (query level, alias) => table
         self.last = None
+        # a scope is the ids of the queries open around a token, outermost first
+        self.sources = {}  # scope => [(table name or alias, table)]
+        self.references = []  # (scope, qualifier, column)
 
     def call(self):
         i = 0
@@ -488,6 +504,24 @@ class _TableWalker:
         self.finish_assign()
         written = self.written + [self.aliases.get((lvl, n.lower()), n) for n, lvl in self.delete_names]
         return self.found, _uniq(written)
+
+    def columns(self):
+        self.call()
+        return [(table, column) for ref in self.references for table, column in self.resolve(*ref)]
+
+    def resolve(self, scope, qualifier, column):
+        """A subquery sees the tables of the queries around it, nearest first."""
+        visible = [self.sources.get(scope[:n], []) for n in range(len(scope), -1, -1)]
+        if qualifier is None:
+            if column == "*":
+                visible = visible[:1]
+            return [(table, column) for sources in visible for _, table in sources]
+        qualifier = qualifier.lower()
+        for sources in visible:
+            named = [table for name, table in sources if f".{name.lower()}".endswith(f".{qualifier}")]
+            if named:
+                return [(table, column) for table in named]
+        return []  # a subquery's or CTE's: its own body names the real column
 
     def tok(self, i):
         return _at(self.tokens, i)
@@ -517,6 +551,7 @@ class _TableWalker:
         elif state == "assign":
             # a SET target: t.col names t, a bare col could be any table
             if _name(tok):
+                self.reference(i)
                 name, j = self.read_name(i)
                 if "." in name:
                     self.assign["qualifiers"].append(name.rpartition(".")[0])
@@ -609,6 +644,7 @@ class _TableWalker:
         tok = self.tokens[i]
         nxt = self.tok(i + 1)
         top = self.stack[-1] if self.stack else None
+        self.reference(i)
 
         if _punct(tok, "("):
             kind = "query" if _word(nxt, "SELECT", "WITH") else "expr"
@@ -619,6 +655,8 @@ class _TableWalker:
                 self.ctes.append((frame.cte, len(self.stack)))
             self.ctes = [c for c in self.ctes if c[1] <= len(self.stack)]  # out of their WITH's scope
             self.state = frame.resume if frame is not None else None
+            if frame is not None and frame.kind != "list":
+                self.last = None  # an alias here names a subquery or function, not a table
             if self.assign and len(self.stack) < self.assign["depth"]:
                 self.finish_assign()
         elif _punct(tok, ";"):
@@ -721,11 +759,38 @@ class _TableWalker:
         """AS x or a bare x after a table."""
         if self.last:
             self.aliases.setdefault((self.level(), self.tokens[i].value.lower()), self.last)
+            self.sources.setdefault(self.scope(), []).append((self.tokens[i].value, self.last))
         return self.transition(i, "after_alias")
 
     def level(self):
         """Subqueries open; an alias names its table only at its own level."""
         return sum(1 for f in self.stack if f.kind == "query")
+
+    def scope(self):
+        return tuple(f.id for f in self.stack if f.kind == "query")
+
+    def reference(self, i):
+        """Notes the column named at i, if one is. Table names and aliases are
+        read before this sees them."""
+        tok, prev = self.tokens[i], self.tok(i - 1)
+        if _punct(prev, "."):  # the rest of a name already read
+            return
+        if _punct(tok, "*"):  # not COUNT(*) or a * b
+            nxt = self.tok(i + 1)
+            ends = nxt is None or _word(nxt, "FROM") or any(_punct(nxt, c) for c in ",);")
+            if ends and not _punct(prev, "("):
+                self.references.append((self.scope(), None, "*"))
+            return
+        if not _name(tok) or _word(prev, *NOT_BEFORE_COLUMN) or _punct(prev, "::"):
+            return
+        name, j = self.read_name(i)
+        if _punct(self.tok(j), "("):  # a function
+            return
+        if _punct(self.tok(j), ".") and _punct(self.tok(j + 1), "*"):
+            qualifier, column = name, "*"
+        else:
+            qualifier, _, column = name.rpartition(".")
+        self.references.append((self.scope(), qualifier or None, column))
 
     def transition(self, i, state):
         self.state = state
@@ -749,9 +814,11 @@ class _TableWalker:
         if not name:
             return
         if cte and "." not in name and any(c[0] == name.lower() for c in self.ctes):
+            self.last = None
             return
 
         self.last = name
+        self.sources.setdefault(self.scope(), []).append((name, name))
         if name not in self.seen:
             self.seen.add(name)
             self.found.append(name)

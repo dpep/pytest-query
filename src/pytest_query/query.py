@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import functools
 import threading
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import sql as SQL
 from .errors import hide_own_errors
-from .targets import Table, same_table
+from .targets import Column, Table, same_table
 
 __all__ = ["Query"]
 
@@ -72,6 +73,17 @@ class Query:
         subquery or join."""
         names = self.write_tables if writes else self.tables
         return table.matches_database(self.database) and any(same_table(table.name, n) for n in names)
+
+    @functools.cached_property
+    def _columns(self) -> list[tuple[str, str]]:
+        return SQL.columns(self.sql)
+
+    def _names(self, column: Column) -> bool:
+        """Whether it names the column, or selects every column of its table."""
+        return column.table.matches_database(self.database) and any(
+            name.lower() in (column.name.lower(), "*") and same_table(column.table.name, table)
+            for table, name in self._columns
+        )
 
     def __repr__(self) -> str:
         return f"<Query {self.sql!r}>"
