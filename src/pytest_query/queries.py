@@ -80,12 +80,12 @@ class Queries(Sequence[Query]):
 
     @property
     def n_plus_ones(self) -> list[Queries]:
-        """One Queries per N+1: identical reads from one call stack on one
-        database, two or more times, within one request or task when made in
-        one."""
+        """One Queries per N+1: identical reads from one call stack, asked
+        for by one line (yours or a library's), on one database, two or more
+        times, within one request or task when made in one."""
         groups: dict[tuple[object, ...], list[Query]] = {}
         for q in self.reads:
-            groups.setdefault((q.fingerprint, q._call_stack, q.database, q._run), []).append(q)
+            groups.setdefault((q.fingerprint, q._call_stack, q._issuer, q.database, q._run), []).append(q)
         return [Queries(group) for group in groups.values() if len(group) > 1]
 
     def __repr__(self) -> str:

@@ -38,12 +38,13 @@ on the same database. A loop over an unloaded relation does that. So does a loop
 that calls `count()`, `exists()` or raw SQL for each row, or a function that
 recurses and queries at each level.
 
-The same lookup on two different lines isn't an N+1. Neither are writes, which
-are often repeated on purpose.
+The same lookup on two different lines isn't an N+1, whether the lines are yours
+or a library's: Django's admin counts a changelist's rows from two places, one
+query each. Neither are writes, which are often repeated on purpose.
 
 Queries with no frame of your code, such as a generic view's template under a
-live server, share an empty call stack, so repeats of one in a request are an
-N+1.
+live server, share an empty call stack, so repeats of one in a request, from the
+same library line, are an N+1.
 
 
 ## Narrowing

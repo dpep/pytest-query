@@ -4,6 +4,9 @@
 
 - Postgres is tested in CI, with psycopg and asyncpg. Rows written with psycopg's
   `cursor.copy()` aren't counted; the assertions guide now says so.
+- The same read made by two different lines of library code is no longer an N+1,
+  such as the two counts on every Django admin changelist. Drop any `exclude=`
+  you added for those. An `assert_n_plus_one` that pinned one now fails; remove it.
 
 ## 0.1.1 (2026-12-21)
 
