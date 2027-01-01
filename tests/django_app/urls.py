@@ -1,4 +1,5 @@
 from django.core.signals import request_finished
+from django.db import close_old_connections
 from django.http import JsonResponse, StreamingHttpResponse
 from django.urls import path
 
@@ -32,7 +33,12 @@ def astream(request):
 
 def stray_finish(request):
     User.objects.first()
-    request_finished.send(sender=None)  # as a response closed twice does
+    # as Django's test client does, or the signal closes the test's connection
+    request_finished.disconnect(close_old_connections)
+    try:
+        request_finished.send(sender=None)  # as a response closed twice does
+    finally:
+        request_finished.connect(close_old_connections)
     return JsonResponse({"name": User.objects.first().name})
 
 
