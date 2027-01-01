@@ -1,9 +1,9 @@
 """The assertions. Each is a context manager (and decorator) that captures the
 block's queries and checks them when the block exits.
 
-Every target normalizes to a key, a Table or a compiled regex over the SQL,
-with an expected count: (min, max), max None for no limit, or None ("at least
-once").
+Every target normalizes to a key, a Table, a Column or a compiled regex over
+the SQL, with an expected count: (min, max), max None for no limit, or None
+("at least once").
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from .block import Block
 from .capture import capture_queries
 from .errors import hide_own_errors
 from .queries import Queries
-from .targets import Pattern, Table, Target, check_names, check_pattern, is_pattern, same_table, table
+from .targets import Column, Pattern, Table, Target, check_names, check_pattern, column, is_pattern, same_table, table
 
 __all__ = [
     "assert_n_plus_one",
@@ -59,10 +59,10 @@ def assert_queries(
 ) -> _QueryAssertion:
     """The block queries the database, or each target at least once.
 
-    A target is a table name, a model, or a compiled regex searched in the
-    SQL. Count the whole block or a single target with exactly, or with
-    at_least and at_most, alone or together. Per-target counts go in keywords
-    for tables, or in a dict for any target::
+    A target is a table name, a model, a Django model's field (User.email),
+    or a compiled regex searched in the SQL. Count the whole block or a single
+    target with exactly, or with at_least and at_most, alone or together.
+    Per-target counts go in keywords for tables, or in a dict for any target::
 
         with assert_queries(): ...
         with assert_queries("users", Order): ...
@@ -160,6 +160,8 @@ def _refuse_bare_decorator(name, targets):
     """@assert_no_writes passes the function as a target, and leaves an
     assertion that never runs in its place."""
     for target in targets:
+        if column(target):  # a field's descriptor looks like a routine
+            continue
         if inspect.isroutine(target) or isinstance(target, (classmethod, staticmethod)):
             raise TypeError(f"{name} decorates a function with parentheses: @{name}()")
 
@@ -188,21 +190,23 @@ def _refuse_matching(name, matching):
 
 
 def _key(target):
-    """A regex stays a pattern; anything else is a Table."""
+    """A regex stays a pattern, a field is a Column; anything else is a Table."""
     if is_pattern(target):
         return target
-    return table(target)
+    return column(target) or table(target)
 
 
 def _hit(query, key, writes=False) -> bool:
     if is_pattern(key):
         return key.search(query.sql_without_comments) is not None
+    if isinstance(key, Column):
+        return query._names(key)
     return query._touches(key, writes=writes)
 
 
 def _literal(key) -> str:
-    """A key as written in a call: 'users', re.compile('x')."""
-    return repr(key) if is_pattern(key) else repr(key.name)
+    """A key as written in a call: 'users', User.name, re.compile('x')."""
+    return repr(key)
 
 
 def _int(value) -> bool:
@@ -322,6 +326,8 @@ class _QueryAssertion(_Assertion):
         if isinstance(target, str):
             self.names.append(target)
         key = _key(target)
+        if isinstance(key, Column) and (self.only or self.writes):
+            raise ValueError(f"{self.name} takes tables, not columns, got {key!r}; target {key.table!r}")
         for other in self.expected:
             if key == other if is_pattern(key) else key.overlaps(other):
                 same = "" if repr(key) == repr(other) else f": {other!r} matches the same table"
@@ -484,7 +490,7 @@ class _QueryAssertion(_Assertion):
     def _elsewhere(self, key) -> str:
         """For a model, its table's queries on databases its router doesn't
         send it to: "1 on default"."""
-        if is_pattern(key) or key.databases is None:
+        if not isinstance(key, Table) or key.databases is None:
             return ""
         anywhere = Table(key.name)
         counts = Counter(
@@ -537,8 +543,8 @@ def _arguments(count) -> str:
 
 
 def _label(key):
-    """Summary label: tables bare, patterns as written."""
-    return repr(key) if is_pattern(key) else key.name
+    """Summary label: tables bare, columns and patterns as written."""
+    return key.name if isinstance(key, Table) else repr(key)
 
 
 def _phrase(count) -> str:

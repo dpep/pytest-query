@@ -6,15 +6,18 @@ import difflib
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from . import sql as SQL
 from .errors import hide_own_errors
 
 if TYPE_CHECKING:
+    from django.db.models import Field
+    from django.db.models.query_utils import DeferredAttribute
     from sqlalchemy import FromClause
 
 __all__ = [
+    "Column",
     "Pattern",
     "Table",
     "TableTarget",
@@ -22,6 +25,7 @@ __all__ = [
     "check_names",
     "check_pattern",
     "checked_table",
+    "column",
     "is_pattern",
     "matcher",
     "same_table",
@@ -35,8 +39,10 @@ Pattern: TypeAlias = "str | re.Pattern[str]"
 #: A table name, a Django or SQLAlchemy model, or a SQLAlchemy Table
 #: (typed as FromClause, as ``Model.__table__`` is).
 TableTarget: TypeAlias = "str | type | FromClause | Table"
-#: A table target, or a compiled regex searched in the SQL.
-Target: TypeAlias = "TableTarget | re.Pattern[str]"
+#: A Django model's field, as ``User.name`` or ``User._meta.get_field("name")``.
+ColumnTarget: TypeAlias = "DeferredAttribute | Field[Any, Any]"
+#: A table or column target, or a compiled regex searched in the SQL.
+Target: TypeAlias = "TableTarget | ColumnTarget | re.Pattern[str]"
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,22 @@ class Table:
             and same_table(self.name, other.name)
             and (self.databases is None or other.databases is None or bool(self.databases & other.databases))
         )
+
+
+@dataclass(frozen=True)
+class Column:
+    """What a column target matches: a column of a table."""
+
+    table: Table
+    name: str
+    label: str  # as written in a call: User.name
+
+    def __repr__(self) -> str:
+        return self.label
+
+    def overlaps(self, other: object) -> bool:
+        """Whether both are the same column."""
+        return isinstance(other, Column) and self.name == other.name and self.table.overlaps(other.table)
 
 
 # in a str target, these mean SQL, which would never match a table name
@@ -106,6 +128,13 @@ def table(target: TableTarget) -> Table:
             return resolved
     hint = f"; to match SQL, use matching({target!r})" if is_pattern(target) else ""
     raise TypeError(f"expected a table name or model, got {target!r}{hint}")
+
+
+def column(target) -> Column | None:
+    """A Column, from a model's field; None for any other target."""
+    from .backends import model_column
+
+    return model_column(target)
 
 
 def is_pattern(target) -> bool:

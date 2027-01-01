@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from .. import capture
 from ..errors import hide_own_errors
-from ..targets import Table
+from ..targets import Column, Table
 
 __tracebackhide__ = hide_own_errors
 
@@ -208,3 +208,18 @@ def table(target) -> Table | None:
         except Exception:  # noqa: BLE001, S110 - a user's router may need hints we can't give; any database then
             pass
     return Table(_db_table(meta), frozenset(databases) or None)
+
+
+def column(target) -> Column | None:
+    """A model field's column, from the field or the model's attribute for it."""
+    try:
+        from django.db.models import Field
+        from django.db.models.query_utils import DeferredAttribute
+    except ImportError:
+        return None
+    field = target.field if isinstance(target, DeferredAttribute) else target
+    if not isinstance(field, Field) or not hasattr(field, "model"):
+        return None
+    if field.many_to_many or field.column is None:  # Django 5.2 gives an M2M a column name
+        raise ValueError(f"{field.model.__name__}.{field.name} has no column of its own")
+    return Column(table(field.model), field.column, f"{field.model.__name__}.{field.attname}")

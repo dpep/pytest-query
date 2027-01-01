@@ -114,7 +114,9 @@ with assert_no_writes(User):
 A target is a model, a table name, or a compiled regex searched in the SQL.
 Django names a model's table `app_model`, so `Order` in an app called `shop` is
 `shop_order`. A name that can't be the table you mean, such as a typo or
-`"shop.Order"`, is refused with the fix.
+`"shop.Order"`, is refused with the fix. A Django field is a target too:
+`assert_no_queries(User.signature_html)` checks that a deferred column is
+[never loaded](https://github.com/dpep/pytest-query/blob/main/docs/assertions.md#columns).
 
 Count with `exactly`, or with `at_least` and `at_most`. Per-target counts go
 in a dict, or in keywords for table names. A count is an int or a `(min, max)`

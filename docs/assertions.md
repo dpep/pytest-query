@@ -20,8 +20,8 @@ with assert_no_queries():
     user.name  # no queries at all
 ```
 
-Give it targets to say what was queried. A target is a model, a table name, or
-a compiled regex searched in the SQL:
+Give it targets to say what was queried. A target is a model, a table name, a
+[Django field](#columns), or a compiled regex searched in the SQL:
 
 ```python
 with assert_queries(Order):
@@ -58,6 +58,29 @@ A model target needs its own table. A Django proxy model and a SQLAlchemy
 single-table-inheritance subclass share their parent's, so their queries can't
 be told apart. They're refused, with the target to use instead, and so is an
 abstract model.
+
+
+## Columns
+
+A Django model's field targets its column, to check that a deferred one is never
+loaded:
+
+```python
+with assert_no_queries(User.signature_html):
+    client.get("/users")
+```
+
+It matches any query that names that column of that table, in a `WHERE` or an
+`INSERT` as well as a `SELECT` list, or that selects every column with `*`. Write
+it as `User.signature_html` or `User._meta.get_field("signature_html")`. A foreign
+key's column is `Post.user_id`. A misspelled field is Python's or Django's own
+error.
+
+In raw SQL, a column with no table in front (`SELECT name FROM users JOIN posts`)
+could belong to any table in the query, so it matches for each of them.
+
+Fields work in `assert_queries`, `assert_no_queries` and the
+[N+1 assertions](n-plus-one.md). The `only` and `writes` assertions take tables.
 
 
 ## Counts

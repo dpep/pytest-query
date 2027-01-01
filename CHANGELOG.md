@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A Django model's field is a target: `assert_no_queries(User.signature_html)`
+  checks that a deferred column is never loaded. It matches that column of that
+  table only, so it can replace a regex on the column's name.
 - Postgres is tested in CI, with psycopg and asyncpg. Rows written with psycopg's
   `cursor.copy()` aren't counted; the assertions guide now says so.
 - The same read made by two different lines of library code is no longer an N+1,

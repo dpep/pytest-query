@@ -4,7 +4,7 @@ resolves that ORM's models. The rest of the package goes through here."""
 
 from __future__ import annotations
 
-from ..targets import Table
+from ..targets import Column, Table
 from . import django, sqlalchemy
 
 
@@ -17,6 +17,11 @@ def install() -> bool:
 def model_table(target) -> Table | None:
     """The table of a model (or SQLAlchemy Table), or None if no ORM knows it."""
     return django.table(target) or sqlalchemy.table(target)
+
+
+def model_column(target) -> Column | None:
+    """The column of a Django model's field, or None if it isn't one."""
+    return django.column(target)
 
 
 def several_databases() -> bool | None:
