@@ -220,6 +220,6 @@ def column(target) -> Column | None:
     field = target.field if isinstance(target, DeferredAttribute) else target
     if not isinstance(field, Field) or not hasattr(field, "model"):
         return None
-    if field.column is None:
+    if field.many_to_many or field.column is None:  # Django 5.2 gives an M2M a column name
         raise ValueError(f"{field.model.__name__}.{field.name} has no column of its own")
     return Column(table(field.model), field.column, f"{field.model.__name__}.{field.attname}")
