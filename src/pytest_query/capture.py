@@ -104,14 +104,16 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
                 active.ignored[repr(ignored_by)] += 1
         return
 
+    frames = _run_frames(outer_frame)
     query = Query(
         sql=sql,
         params=params,
         _many=bool(many),
         database=database,
-        stack=_stack(outer_frame),
+        stack=_stack(frames),
         thread=threading.get_ident(),
         _run=_run.get(),
+        _issuer=_issuer(frames),
     )
     # under the lock, so nothing lands in a capture after it closes
     with _lock:
@@ -278,16 +280,32 @@ def _frames(frame) -> tuple[tuple[str, int, str], ...]:
     return tuple(out)
 
 
-def _stack(outer_frame=None) -> tuple:
-    """Your code's frames, innermost first, as "path:line in function"."""
+def _run_frames(outer_frame=None) -> list[tuple[str, int, str]]:
+    """Every frame that led to the query, library code's too, innermost first."""
     frames = [*_frames(sys._getframe(2)), *_frames(outer_frame), *_handed_from.get()]
 
     # cut whatever launched the run: the test runner and everything outward
     for i in range(len(frames) - 1, -1, -1):
         if any(marker in frames[i][0] for marker in _LAUNCHERS):
-            frames = frames[:i]
-            break
+            return frames[:i]
+    return frames
 
+
+_DB_LAYERS = (os.path.join(f"{os.sep}django", "db") + os.sep, f"{os.sep}sqlalchemy{os.sep}")
+
+
+def _issuer(frames) -> tuple[str, int, str] | None:
+    """The nearest frame outside the ORM, yours or a library's: what asked
+    for the query."""
+    for frame in frames:
+        path = _real(frame[0])
+        if not path.startswith(_PACKAGE_DIR) and not any(layer in path for layer in _DB_LAYERS):
+            return frame
+    return None
+
+
+def _stack(frames) -> tuple[str, ...]:
+    """Your code's frames, innermost first, as "path:line in function"."""
     out = []
     for filename, lineno, name in frames:
         path = filename if filename.startswith("<") else _real(filename)

@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 import pytest
 from asgiref.sync import sync_to_async
+from django.core.paginator import Paginator
 from django.db import connection, connections, transaction
 
 from pytest_query import (
@@ -248,6 +249,18 @@ def test_each_request_is_its_own_run(client, users):
     with assert_no_n_plus_one(), assert_queries("users", exactly=2):
         for _ in range(2):
             client.get(f"/users/{users[0].pk}")
+
+
+def test_a_read_repeated_by_different_library_code_is_not_an_n_plus_one(users):
+    rows = User.objects.order_by("id")
+    with assert_no_n_plus_one(), assert_queries(User, exactly=2):
+        assert Paginator(rows, 10).count == rows.count()
+
+
+def test_n_plus_one_through_library_code(users):
+    with assert_n_plus_one(Post):
+        for u in users:
+            assert Paginator(u.posts.order_by("id"), 10).count == 1
 
 
 def test_n_plus_one_narrowing(users):
