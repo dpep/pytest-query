@@ -42,6 +42,10 @@ _TRANSACTION = re.compile(
     re.IGNORECASE,
 )
 
+# Counted for a failure to mention: Django's assertNumQueries counts them. Not
+# BEGIN and COMMIT, which drivers may run without a cursor, so unseen here.
+_SAVEPOINT = re.compile(r"\A\s*(?:SAVEPOINT|RELEASE|ROLLBACK\s+TO)\b", re.IGNORECASE)
+
 _active: list[capture_queries] = []
 _lock = threading.Lock()  # guards _active and _ignoring
 _installed = False
@@ -79,6 +83,7 @@ class capture_queries:
                 raise RuntimeError(f"this {name}() is already open; call it again for a nested block")
             self._queries = _LiveQueries()
             self.ignored: Counter[str] = Counter()  # by the pattern, as written
+            self.savepoints = 0
             _active.append(self)
         return self._queries
 
@@ -95,7 +100,12 @@ def record(sql, params=None, many=False, database=None, outer_frame=None):
     if not _active:
         return
     sql = SQL.normalize(sql)
-    if _TRANSACTION.match(SQL.strip_comments(sql)):
+    statement = SQL.strip_comments(sql)
+    if _TRANSACTION.match(statement):
+        if _SAVEPOINT.match(statement):
+            with _lock:
+                for active in _active:
+                    active.savepoints += 1
         return
     ignored_by = _ignored_by(sql)
     if ignored_by is not None:

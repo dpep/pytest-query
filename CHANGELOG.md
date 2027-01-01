@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A total that comes up short says how many savepoint statements weren't counted.
+  Django's `assertNumQueries` counts them, so a number carried over from it can
+  be too high; the comparison guide has a section on migrating.
 - A Django model's field is a target: `assert_no_queries(User.signature_html)`
   checks that a deferred column is never loaded. It matches that column of that
   table only, so it can replace a regex on the column's name.
