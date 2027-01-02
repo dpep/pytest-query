@@ -51,6 +51,20 @@ def test_server_side_cursor():
 
 
 @pytest.mark.django_db
+def test_the_only_row_locks():
+    user = User.objects.create(name="ada")
+    with assert_only_queries(User, matching="FOR UPDATE"):
+        User.objects.select_for_update().get()
+        user.posts.count()
+    with (
+        pytest.raises(AssertionError, match=r"posts: 1 \(not listed\)"),
+        assert_only_queries(User, matching="FOR UPDATE"),
+    ):
+        User.objects.select_for_update().get()
+        list(user.posts.select_for_update())
+
+
+@pytest.mark.django_db
 def test_composed_sql():
     from psycopg import sql
 

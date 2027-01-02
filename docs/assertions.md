@@ -202,8 +202,18 @@ with assert_only_queries({"users": 2}):  # the INSERT, and the reload
 A SELECT with no tables (`SELECT 1`) is always allowed. Any other statement that
 names no table, such as a `PRAGMA`, counts as unlisted.
 
-`assert_only_queries` doesn't take `matching=`; list a compiled regex as a
-target to allow those queries instead.
+With [`matching=`](#narrowing-with-matching), only the queries that match are
+judged, and the rest are ignored. This checks that the only rows the block locks
+are accounts:
+
+```python
+with assert_only_queries(Account, matching="FOR UPDATE"):
+    transfer(source, target)
+```
+
+It goes by every table the query names, so a locking query that joins another
+table fails, even if `OF` leaves that table unlocked. To allow queries by their
+SQL, list a compiled regex as a target instead.
 
 
 ## Writes
@@ -240,7 +250,7 @@ with assert_only_writes({Order: 2, Payment: (0, None)}):
 
 As in `assert_only_queries`, a target without a count is written at least once,
 `(0, None)` allows a table without requiring it, a compiled regex allows the
-writes it matches, and there's no `matching=`.
+writes it matches, and `matching=` narrows first.
 
 
 ## Narrowing with matching
