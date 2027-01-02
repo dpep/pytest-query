@@ -21,7 +21,19 @@ from .block import Block
 from .capture import capture_queries
 from .errors import hide_own_errors
 from .queries import Queries
-from .targets import Column, Pattern, Table, Target, check_names, check_pattern, column, is_pattern, same_table, table
+from .targets import (
+    Column,
+    Pattern,
+    Table,
+    Target,
+    check_names,
+    check_pattern,
+    column,
+    is_pattern,
+    near_miss,
+    same_table,
+    table,
+)
 
 __all__ = [
     "assert_n_plus_one",
@@ -240,6 +252,7 @@ def _bounds(value) -> tuple[int, int | None] | None:
 
 class _Assertion(Block):
     names: list[str]  # the targets given as table names
+    pattern: Pattern | None  # matching=
 
     def __enter__(self) -> Queries:
         check_names(self.names)
@@ -262,6 +275,18 @@ class _Assertion(Block):
 
     def _check(self, queries: Queries) -> str | None:
         raise NotImplementedError
+
+    def _matching(self, queries: Queries) -> Queries:
+        """Those that match the pattern. Refuses a str that matches none but
+        nearly does, which would pass any assertion that expects none."""
+        if self.pattern is None:
+            return queries
+        matched = queries.matching(self.pattern)
+        if not matched and isinstance(self.pattern, str):
+            found = near_miss(self.pattern, (q.sql_without_comments for q in queries))
+            if found:
+                raise ValueError(f"{self.pattern!r} matches no query as written, but one has {found!r}")
+        return matched
 
     def _ignored(self) -> str:
         """What a count that came up short may be missing."""
@@ -365,9 +390,7 @@ class _QueryAssertion(_Assertion):
     def _check(self, queries):
         self.all = queries
         scope = queries.writes if self.writes else queries
-        if self.pattern is not None:
-            scope = scope.matching(self.pattern)
-        self.scope = scope
+        self.scope = self._matching(scope)
         return self._negative() if self.negate else self._positive()
 
     def _hits(self, key):
@@ -587,6 +610,7 @@ class _NPlusOneAssertion(_Assertion):
 
     def _check(self, queries):
         all_groups = queries.n_plus_ones + (queries.writes.n_plus_ones if self.writes else [])
+        self._matching(queries)  # refuses a near miss
         groups = [g for g in all_groups if self._wanted(g)]
 
         if self.negate:

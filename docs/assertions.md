@@ -268,9 +268,17 @@ with assert_writes(Order, matching=re.compile(r"^INSERT"), exactly=1):
 
 Patterns skip SQL comments, so a query-log tag can't satisfy one.
 
-A pattern that matches nothing passes a negative assertion, such as
-`assert_no_queries`, so a typo in it goes unnoticed. Try it in the positive
-form first.
+A str is matched exactly, and ORMs write keywords in capitals and quote names.
+If it matches nothing, but a query the block made differs only in case, quotes,
+spacing or the spelling of a keyword, it's refused:
+
+```
+ValueError: 'for update' matches no query as written, but one has 'FOR UPDATE'
+```
+
+A compiled regex is never refused. It can match nothing and so pass a negative
+assertion, such as `assert_no_queries`, as can a str with a misspelled name. Try
+those in the positive form first.
 
 
 ## Names it refuses

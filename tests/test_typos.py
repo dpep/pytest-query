@@ -4,8 +4,18 @@ it would pass forever."""
 import re
 
 import pytest
+from sqlalchemy import create_engine, text
 
-from pytest_query import Queries, Query, assert_n_plus_one, assert_no_n_plus_one, assert_no_queries, assert_queries
+from pytest_query import (
+    Queries,
+    Query,
+    assert_n_plus_one,
+    assert_no_n_plus_one,
+    assert_no_queries,
+    assert_no_writes,
+    assert_queries,
+)
+from pytest_query.targets import near_miss
 
 KNOWN = {"store_author", "store_book", "audit.events"}
 
@@ -13,6 +23,12 @@ KNOWN = {"store_author", "store_book", "audit.events"}
 @pytest.fixture(autouse=True)
 def known(monkeypatch):
     monkeypatch.setattr("pytest_query.backends.known_tables", lambda: KNOWN)
+
+
+@pytest.fixture
+def conn():
+    with create_engine("sqlite://").connect() as conn:
+        yield conn
 
 
 @pytest.mark.parametrize(
@@ -90,3 +106,64 @@ def test_touching_refuses_what_the_assertions_refuse():
     assert queries.touching("store_author") == queries
     with pytest.raises(TypeError, match=r"to match SQL, use matching\(re\.compile\('x'\)\)"):
         queries.touching(re.compile("x"))
+
+
+@pytest.mark.parametrize(
+    ("pattern", "sql", "found"),
+    [
+        ("for update", "SELECT 1 FROM a FOR UPDATE", "FOR UPDATE"),
+        ("orders.status", 'SELECT "orders"."status" FROM "orders"', '"orders"."status"'),
+        ('SET "status"', "UPDATE `orders` SET `status` = %s", "SET `status`"),
+        ("ORDER  BY id", 'SELECT 1 FROM a ORDER BY "id"', 'ORDER BY "id"'),
+        ("count(", "SELECT COUNT (*) FROM a", "COUNT ("),
+        ("UPDTE", "UPDATE a SET b = 1", "UPDATE"),
+        ("FOR UDPATE", "SELECT 1 FROM a FOR UPDATE", "FOR UPDATE"),
+        ('COUTN("id")', 'SELECT COUNT("id") FROM a', 'COUNT("id")'),
+    ],
+)
+def test_a_pattern_that_differs_only_in_case_quotes_spacing_or_a_keyword_typo(pattern, sql, found):
+    assert near_miss(pattern, [sql]) == found
+
+
+@pytest.mark.parametrize(
+    ("pattern", "sql"),
+    [
+        ("INSERT", 'SELECT "inserted_at", "last_insert" FROM a'),  # only part of a word
+        ("order by", "SELECT orderby FROM a"),
+        ("users posts", "SELECT 1 FROM users, posts"),
+        ('"', "SELECT 1 FROM a"),
+        ("UPDATE", "SELECT CAST(a AS DATE) FROM b"),  # a real keyword, close to another
+        ("FOR UPDTE", "UPDATE a SET b = 1"),  # the rest must match too
+        ("post_id", "SELECT host_id FROM a"),  # names can be this close
+        ("orders", "SELECT 1 FROM a ORDER BY b"),
+    ],
+)
+def test_a_pattern_that_is_not_in_the_sql(pattern, sql):
+    assert near_miss(pattern, [sql]) is None
+
+
+def test_a_near_miss_is_refused_rather_than_passing(conn):
+    message = r"'select 1' matches no query as written, but one has 'SELECT 1'\Z"
+    for assertion in (
+        assert_no_queries(matching="select 1"),
+        assert_no_n_plus_one(matching="select 1"),
+        assert_queries(matching="select 1"),
+    ):
+        with pytest.raises(ValueError, match=message), assertion:
+            conn.execute(text("SELECT 1"))
+
+
+def test_a_pattern_is_accepted_when_it_matches_or_nothing_is_close(conn):
+    with assert_queries(matching="select 1", exactly=1), assert_no_queries(matching="FOR UPDATE"):
+        conn.execute(text("select 1"))
+        conn.execute(text("SELECT 1"))
+
+
+def test_a_regex_is_taken_as_written(conn):
+    with assert_no_queries(matching=re.compile("select 1")):
+        conn.execute(text("SELECT 1"))
+
+
+def test_a_near_miss_counts_only_where_the_assertion_looks(conn):
+    with assert_no_writes(matching="select 1"):
+        conn.execute(text("SELECT 1"))

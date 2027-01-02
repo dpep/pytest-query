@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ __all__ = [
     "column",
     "is_pattern",
     "matcher",
+    "near_miss",
     "same_table",
     "table",
 ]
@@ -199,6 +201,46 @@ def matcher(pattern: Pattern) -> Callable[[str], bool]:
     if isinstance(pattern, str):
         return lambda sql: pattern in sql
     raise TypeError(f"expected a str or compiled regex, got {pattern!r}")
+
+
+_QUOTES_OR_SPACE = r"""[\s"`]"""
+_WORD = re.compile(r"\w")
+_CAPITALS = re.compile(r"\b[A-Z]{5,}\b")  # shorter keywords are too alike: LIKE, ILIKE
+
+
+def near_miss(pattern: str, sqls: Iterable[str]) -> str | None:
+    """The first text in the SQL that pattern would match if case, identifier
+    quotes and spacing didn't count, or if its keywords were spelled right.
+    Whole words only: INSERT isn't a near miss of inserted_at."""
+    tokens = re.findall(r"""\w+|[^\w\s"`]""", pattern)
+    if not tokens:
+        return None
+    sqls = list(sqls)
+    found = _loosely(tokens, sqls)
+    if found:
+        return found
+    keywords = {word for sql in sqls for word in _CAPITALS.findall(sql)}
+    spelled = [_keyword(token, keywords) for token in tokens]
+    return _loosely(spelled, sqls) if spelled != tokens else None
+
+
+def _keyword(token: str, keywords: Iterable[str]) -> str:
+    """The keyword that token misspells, or token. Only words in capitals: two
+    names can be a letter apart (post_id, host_id), and keywords rarely are."""
+    if token in _STATEMENTS or not _CAPITALS.fullmatch(token):
+        return token
+    return next(iter(difflib.get_close_matches(token, keywords, n=1, cutoff=0.8)), token)
+
+
+def _loosely(tokens: list[str], sqls: Iterable[str]) -> str | None:
+    loose = re.escape(tokens[0])
+    for before, after in itertools.pairwise(tokens):
+        words = _WORD.match(before) and _WORD.match(after)
+        loose += _QUOTES_OR_SPACE + ("+" if words else "*") + re.escape(after)
+    start = r"(?<!\w)" if _WORD.match(tokens[0]) else ""
+    end = r"(?!\w)" if _WORD.match(tokens[-1]) else ""
+    found = re.compile(rf"""{start}["`]?{loose}["`]?{end}""", re.IGNORECASE)
+    return next((m.group() for m in map(found.search, sqls) if m), None)
 
 
 def check_pattern(pattern: Pattern) -> Pattern:

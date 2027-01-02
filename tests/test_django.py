@@ -196,7 +196,7 @@ def test_only_narrowed_by_matching_judges_only_what_matches(user):
     )
     with fails(message), assert_only_queries(Order, matching="INSERT"):
         checkout(user)
-    with fails(r"  orders: 0 \(expected at least 1 time\)\n"), assert_only_queries(Order, matching="INSRT"):
+    with fails(r"  orders: 0 \(expected at least 1 time\)\n"), assert_only_queries(Order, matching="FOR SHARE"):
         checkout(user)
 
 
