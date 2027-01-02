@@ -20,8 +20,8 @@ with assert_no_n_plus_one():
     client.get("/users")
 ```
 
-When a table or a count is wrong, the failure lists every query the block made,
-each with the line of your code that ran it. A `*` marks the ones at fault:
+When a table or a count is wrong, the failure lists the queries at fault, each
+with the line of your code that ran it. `-vv` lists the rest too:
 
 ```python
 with assert_only_queries({User: 1, Order: 1}):
@@ -33,14 +33,13 @@ expected block to only query 'shop_user' exactly 1 time and 'shop_order' exactly
   shop_user: 1 (ok)
   shop_order: 2 (expected exactly 1 time)
   shop_payment: 1 (not listed)
-  - SELECT "shop_user"."id", "shop_user"."name" FROM "shop_user" WHERE "shop_user"."id" = %s LIMIT 21  [1]  (shop_user)
-      from shop/checkout.py:5 in checkout
   * INSERT INTO "shop_order" ("user_id", "total", "status") VALUES (%s, %s, %s) RETURNING "shop_order"."id"  [1, 10, 'new']  (shop_order)
       from shop/checkout.py:6 in checkout
   * INSERT INTO "shop_payment" ("order_id", "amount") VALUES (%s, %s) RETURNING "shop_payment"."id"  [1, 10]  (shop_payment)
       from shop/checkout.py:7 in checkout
   * UPDATE "shop_order" SET "status" = %s WHERE "shop_order"."id" = %s  ['paid', 1]  (shop_order)
       from shop/checkout.py:8 in checkout
+  ... and 1 other query (add -vv to list it)
 ```
 
 It works under pytest and `unittest`, in sync and async code. Coming from another

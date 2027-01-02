@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A failure over queries the block shouldn't have made lists only those, and
+  counts the rest: `... and 113 other queries (add -vv to list them)`. Counts that
+  come up short still list every query.
 - `assert_no_n_plus_one(writes=True)` also fails on a repeated write, such as a
   `save()` for each row of a bulk endpoint. It can replace a test that compares
   query counts at two sizes. `queries.writes.n_plus_ones` lists them.

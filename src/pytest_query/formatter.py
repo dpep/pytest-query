@@ -8,18 +8,35 @@ import threading
 __all__ = ["group", "line", "listing", "pluralize", "sentence"]
 
 
-def listing(queries, marked=()) -> str:
+#: How many -v pytest was given, less its -q; None when pytest isn't running.
+verbosity: int | None = None
+_LIST_ALL = 2  # -vv
+
+
+def listing(queries, marked=(), focus=False) -> str:
     """One entry per query; marked ones (the cause of a failure) get a *.
+    focus: list only those, and count the rest, unless pytest runs with -vv.
 
     * SELECT "users".* FROM "users" WHERE "users"."id" = %s  [1]  (users)
         from app/models.py:12 in load
     """
     databases = several_databases(queries)
     me = threading.get_ident()
+    focus = focus and verbosity is not None and verbosity < _LIST_ALL
     entries = []
+    others = 0
     for q in queries:
-        marker = "*" if any(q is m for m in marked) else "-"
+        at_fault = any(q is m for m in marked)
+        if focus and not at_fault:
+            others += 1
+            continue
+        marker = "*" if at_fault else "-"
         entries.append(entry(f"  {marker} {line(q, databases=databases, me=me)}", q.stack[:1]))
+    if others:
+        more = "v" * (_LIST_ALL - verbosity)
+        entries.append(
+            f"  ... and {pluralize(others, 'other query')} (add -{more} to list {'it' if others == 1 else 'them'})"
+        )
     return "\n".join(entries)
 
 

@@ -75,6 +75,23 @@ def test_ignore_queries_blocks_can_overlap(conn):
         conn.execute(text("SELECT 1 AS two"))
 
 
+def test_vv_lists_the_queries_that_are_not_at_fault(pytester):
+    pytester.makepyfile("""
+        from pytest_query import assert_no_queries
+        from sqlalchemy import create_engine, text
+
+        def test_noisy():
+            with create_engine("sqlite://").connect() as conn, assert_no_queries(matching="2"):
+                conn.execute(text("SELECT 1"))
+                conn.execute(text("SELECT 2"))
+    """)
+    short = pytester.runpytest_subprocess("-p", "no:django")
+    short.stdout.fnmatch_lines(["E * [*] SELECT 2*", "E * ... and 1 other query (add -vv to list it)"])
+    short.stdout.no_fnmatch_line("E * - SELECT 1*")
+    full = pytester.runpytest_subprocess("-p", "no:django", "-vv")
+    full.stdout.fnmatch_lines(["E * - SELECT 1*", "E * [*] SELECT 2*"])
+
+
 def test_a_bad_marker_pattern_names_the_marker(pytester):
     pytester.makepyfile("""
         import pytest

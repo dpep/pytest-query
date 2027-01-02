@@ -21,6 +21,7 @@ from pytest_query import (
     assert_queries,
     assert_writes,
     capture_queries,
+    formatter,
     ignore_queries,
 )
 from tests.django_app.models import Admin, Order, Payment, Post, Report, Timestamped, User, checkout
@@ -120,7 +121,7 @@ def test_several_targets_get_a_summary(user):
         r"expected block to query 'users' exactly 1 time and 'orders' exactly 1 time\n"
         r"  users: 1 \(ok\)\n"
         r"  orders: 2 \(expected exactly 1 time\)\n"
-        r"  - SELECT"
+        r"  [-*] "
     )
     with fails(message), assert_queries({"users": 1, "orders": 1}):
         checkout(user)
@@ -162,7 +163,6 @@ def test_only_queries_lists_what_was_not_listed(user):
     with fails(message) as failure, assert_only_queries("users", "orders"):
         checkout(user)
     assert '* INSERT INTO "payments"' in str(failure.value)
-    assert '- SELECT "users"' in str(failure.value)
 
 
 # --- writes ---------------------------------------------------------------
@@ -195,7 +195,7 @@ def test_only_writes(user):
         r"expected block to only write to 'orders'\n"
         r"  orders: 2 \(ok\)\n"
         r"  payments: 1 \(not listed\)\n"
-        r"  - SELECT"
+        r"  [-*] "
     )
     with fails(message) as failure, assert_only_writes("orders"):
         checkout(user)
@@ -215,6 +215,41 @@ def test_only_writes_judges_a_write_by_the_table_it_writes(user):
         connection.cursor() as cursor,
     ):
         cursor.execute(copy)
+
+
+# --- listing --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("verbosity", "ending"),
+    [(0, r"  \.\.\. and 3 other queries \(add -vv to list them\)"), (-1, r".*\(add -vvv .*"), (1, r".*\(add -v .*")],
+)
+def test_a_surplus_lists_only_the_queries_at_fault(user, monkeypatch, verbosity, ending):
+    monkeypatch.setattr(formatter, "verbosity", verbosity)
+    message = rf"but 1 of 4 queries did\n  \* INSERT INTO \"payments\".*\n      from .*\n{ending}\Z"
+    with fails(message), assert_no_writes(Payment):
+        checkout(user)
+    with fails(rf"payments: 1 \(not listed\)\n  \* INSERT.*\n.*\n{ending}\Z"), assert_only_queries(User, Order):
+        checkout(user)
+    with fails(r"(?s)2 times\n  \* INSERT.*  \* UPDATE.* and 2 other queries"), assert_queries(Order, exactly=1):
+        checkout(user)
+
+
+@pytest.mark.parametrize("verbosity", [2, None])  # None: not under pytest, so there's no flag to add
+def test_a_surplus_lists_every_query_when_verbose(user, monkeypatch, verbosity):
+    monkeypatch.setattr(formatter, "verbosity", verbosity)
+    with fails(r"(?s)4 queries did\n  - SELECT.*  \* INSERT INTO \"payments\"") as failure, assert_no_writes(Payment):
+        checkout(user)
+    assert str(failure.value).count("\n      from ") == 4
+
+
+def test_a_shortfall_lists_every_query(user, monkeypatch):
+    # the query that should have matched may be one that didn't
+    monkeypatch.setattr(formatter, "verbosity", 0)
+    for assertion in (assert_queries(Payment, exactly=2), assert_queries({Payment: 2, Order: 1}), assert_writes(Post)):
+        with fails(r"\n  - SELECT") as failure, assertion:
+            checkout(user)
+        assert str(failure.value).count("\n      from ") == 4
 
 
 # --- N+1 ------------------------------------------------------------------

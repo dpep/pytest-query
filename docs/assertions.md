@@ -352,7 +352,11 @@ def loaded_user(user):
 
 ## Reading a failure
 
-A failure lists all the queries the block made, with a `*` on the ones behind it.
+A failure marks the queries behind it with a `*`. When the block made queries it
+shouldn't have, only those are listed, with a count of the rest; run pytest with
+`-vv` to list every query, in order. When a count came up short, every query is
+listed, since the one you expected may have gone to another table.
+
 Each entry shows the SQL, its params, the tables it touched, and the nearest line
 of your code that ran it, relative to the project root. With several targets, and
 in the `only` assertions, a summary per target comes first.

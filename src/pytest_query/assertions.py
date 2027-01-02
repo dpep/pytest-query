@@ -416,7 +416,7 @@ class _QueryAssertion(_Assertion):
             observed = f"it made {F.pluralize(len(self.marked), 'query')}"
         else:
             observed = f"{len(self.marked)} of {F.pluralize(len(self.all), 'query')} did"
-        return f"{head}, but {observed}\n{self._listing()}"
+        return f"{head}, but {observed}\n{self._listing(focus=True)}"
 
     def _listed(self, query) -> bool:
         """A query is listed if it matches a listed pattern, or touches only
@@ -449,7 +449,7 @@ class _QueryAssertion(_Assertion):
         else:
             head += f", but {self._observed()}"
         if not too_few:
-            return _lines(head, self._listing())
+            return _lines(head, self._listing(focus=True))
         return _lines(head, self._ignored(), self._savepoints(), self._listing())
 
     def _savepoints(self) -> str:
@@ -479,8 +479,10 @@ class _QueryAssertion(_Assertion):
         lines += [f"  {name}: {n} (not listed)" for name, n in unlisted.items()]
         return "\n".join(lines)
 
-    def _listing(self):
-        return F.listing(self.all, marked=self.marked)
+    def _listing(self, focus=False):
+        """focus: only the queries at fault. Not when a count came up short: the
+        query that should have matched may be among the others."""
+        return F.listing(self.all, marked=self.marked, focus=focus)
 
     def _observed(self):
         noun = ("matching " if self.pattern is not None else "") + ("write" if self.writes else "query")
