@@ -236,7 +236,7 @@ def _library_dirs():
     user = getattr(site, "getusersitepackages", lambda: None)()
     if user:
         dirs.add(os.path.realpath(user))
-    return tuple(d + os.sep for d in dirs)
+    return tuple(sorted((d + os.sep for d in dirs), key=len, reverse=True))  # site-packages can be in the stdlib's
 
 
 _LIBRARY_DIRS = _library_dirs()
@@ -259,8 +259,11 @@ def _is_yours(path: str) -> bool:
 
 
 def _display(path: str) -> str:
-    root = project_root + os.sep
-    return path.removeprefix(root)
+    """Relative to the library directory it's in, or else the project root."""
+    for base in (*_LIBRARY_DIRS, project_root + os.sep):
+        if path.startswith(base):
+            return path.removeprefix(base)
+    return path
 
 
 # the frames that handed this context's work to another thread, walked at the
@@ -304,13 +307,13 @@ def _run_frames(outer_frame=None) -> list[tuple[str, int, str]]:
 _DB_LAYERS = (os.path.join(f"{os.sep}django", "db") + os.sep, f"{os.sep}sqlalchemy{os.sep}")
 
 
-def _issuer(frames) -> tuple[str, int, str] | None:
+def _issuer(frames) -> str | None:
     """The nearest frame outside the ORM, yours or a library's: what asked
-    for the query."""
-    for frame in frames:
-        path = _real(frame[0])
+    for the query. As "path:line in function"."""
+    for filename, lineno, name in frames:
+        path = filename if filename.startswith("<") else _real(filename)
         if not path.startswith(_PACKAGE_DIR) and not any(layer in path for layer in _DB_LAYERS):
-            return frame
+            return f"{_display(path)}:{lineno} in {name}"
     return None
 
 

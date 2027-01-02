@@ -235,6 +235,7 @@ def test_n_plus_one_message(users):
     with fails(message) as failure, assert_no_n_plus_one():
         for u in User.objects.all():
             list(u.posts.all())
+    assert str(failure.value).count("tests/test_django.py:") == 1
     assert "from tests/test_django.py:" in str(failure.value)
 
 
@@ -258,8 +259,9 @@ def test_a_read_repeated_by_different_library_code_is_not_an_n_plus_one(users):
         assert Paginator(rows, 10).count == rows.count()
 
 
-def test_n_plus_one_through_library_code(users):
-    with assert_n_plus_one(Post):
+def test_n_plus_one_through_library_code_shows_its_line_then_yours(users):
+    shown = r"  3x SELECT .*\n      from django/core/paginator\.py:\d+ in count\n           tests/test_django\.py:\d+ in test_"
+    with fails(shown), assert_no_n_plus_one():
         for u in users:
             assert Paginator(u.posts.order_by("id"), 10).count == 1
 

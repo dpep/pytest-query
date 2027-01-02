@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An N+1 that a library ran, such as a serializer loading a relation, shows the
+  library's line above yours.
 - A total that comes up short says how many savepoint statements weren't counted.
   Django's `assertNumQueries` counts them, so a number carried over from it can
   be too high; the comparison guide has a section on migrating.
