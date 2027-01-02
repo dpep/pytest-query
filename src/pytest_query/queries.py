@@ -17,7 +17,7 @@ __all__ = ["Queries"]
 class Queries(Sequence[Query]):
     """The queries a block made. Narrowing methods return Queries, so they
     chain. After ``writes``, ``tables`` and ``touching`` mean the tables
-    written."""
+    written, and ``n_plus_ones`` the repeated writes."""
 
     _queries: Sequence[Query]
 
@@ -82,11 +82,12 @@ class Queries(Sequence[Query]):
     def n_plus_ones(self) -> list[Queries]:
         """One Queries per N+1: identical reads from one call stack, asked
         for by one line (yours or a library's), on one database, two or more
-        times, within one request or task when made in one."""
+        times, within one request or task when made in one. After ``writes``,
+        the same for writes."""
         groups: dict[tuple[object, ...], list[Query]] = {}
-        for q in self.reads:
+        for q in self if self._writes else self.reads:
             groups.setdefault((q.fingerprint, q._call_stack, q._issuer, q.database, q._run), []).append(q)
-        return [Queries(group) for group in groups.values() if len(group) > 1]
+        return [self._narrow(group) for group in groups.values() if len(group) > 1]
 
     def __repr__(self) -> str:
         from .formatter import listing

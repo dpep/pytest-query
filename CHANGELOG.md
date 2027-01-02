@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `assert_no_n_plus_one(writes=True)` also fails on a repeated write, such as a
+  `save()` for each row of a bulk endpoint. It can replace a test that compares
+  query counts at two sizes. `queries.writes.n_plus_ones` lists them.
 - An N+1 that a library ran, such as a serializer loading a relation, shows the
   library's line above yours.
 - A total that comes up short says how many savepoint statements weren't counted.

@@ -146,11 +146,15 @@ def assert_no_n_plus_one(
     *targets: Target,
     exclude: Target | Collection[Target] | None = None,
     matching: Pattern | None = None,
+    writes: bool = False,
 ) -> _NPlusOneAssertion:
     """The block has no N+1, or none on any of the targets. ``exclude`` leaves
     out the ones touching a target, or a list of them, and ``matching`` narrows
-    by SQL."""
-    return _NPlusOneAssertion("assert_no_n_plus_one", targets, exclude=exclude, matching=matching, negate=True)
+    by SQL. ``writes=True`` also fails on a repeated write, for bulk code; a
+    table target counts only the writes to it."""
+    return _NPlusOneAssertion(
+        "assert_no_n_plus_one", targets, exclude=exclude, matching=matching, negate=True, writes=writes
+    )
 
 
 # --- shared --------------------------------------------------------------
@@ -571,10 +575,11 @@ def _phrase(count) -> str:
 
 
 class _NPlusOneAssertion(_Assertion):
-    def __init__(self, name, targets, exclude, matching, negate):
+    def __init__(self, name, targets, exclude, matching, negate, writes=False):
         _refuse_bare_decorator(name, targets)
         self.name = name
         self.negate = negate
+        self.writes = writes
         if exclude is None:
             exclude = ()
         elif not isinstance(exclude, (list, tuple, set, frozenset)):
@@ -587,7 +592,7 @@ class _NPlusOneAssertion(_Assertion):
         self.pattern = check_pattern(matching) if matching is not None else None
 
     def _check(self, queries):
-        all_groups = queries.n_plus_ones
+        all_groups = queries.n_plus_ones + (queries.writes.n_plus_ones if self.writes else [])
         groups = [g for g in all_groups if self._wanted(g)]
 
         if self.negate:
@@ -614,10 +619,10 @@ class _NPlusOneAssertion(_Assertion):
 
     @staticmethod
     def _touches(group, keys) -> bool:
-        return any(_hit(q, key) for q in group for key in keys)
+        return any(_hit(q, key, writes=q.is_write) for q in group for key in keys)
 
     def _description(self):
-        desc = "cause N+1 queries"
+        desc = f"cause N+1 {'reads or writes' if self.writes else 'queries'}"
         if self.targets:
             desc += f" on {F.sentence((repr(k) for k in self.targets), 'or')}"
         if self.pattern is not None:

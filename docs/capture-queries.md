@@ -26,7 +26,7 @@ assert queries[0].call_site == "shop/checkout.py:5 in checkout"
 | `reads`, `writes` | SELECTs; INSERTs, UPDATEs and DELETEs |
 | `touching(target)` | queries on a table or model; after `writes`, writes to it |
 | `matching(pattern)` | queries whose SQL matches a compiled regex or contains a str |
-| `n_plus_ones` | a list, with a `Queries` per [N+1](n-plus-one.md) |
+| `n_plus_ones` | a list, with a `Queries` per [N+1](n-plus-one.md); after `writes`, per [repeated write](n-plus-one.md#repeated-writes) |
 | `fingerprints` | a list of each query's `fingerprint`, in order |
 
 Each `Query` has:
