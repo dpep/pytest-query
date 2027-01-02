@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `assert_only_queries` and `assert_only_writes` take `matching=`, to judge only
+  the queries that match: `assert_only_queries(Account, matching="FOR UPDATE")`
+  checks that only accounts are locked.
 - A failure over queries the block shouldn't have made lists only those, and
   counts the rest: `... and 113 other queries (add -vv to list them)`. Counts that
   come up short still list every query.

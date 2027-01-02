@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import difflib
 import inspect
-import re
 from collections import Counter
 from collections.abc import Collection, Mapping
 from types import TracebackType
@@ -90,10 +89,10 @@ def assert_only_queries(
 ) -> _QueryAssertion:
     """Like assert_queries, and every query is on a listed table or matches
     a listed pattern. Give a table a (0, None) count to allow it without
-    requiring it."""
-    _refuse_matching("assert_only_queries", matching)
+    requiring it. ``matching`` narrows first: queries that don't match are
+    ignored, not allowed or refused."""
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_only_queries", targets, tables, count=count, only=True)
+    return _QueryAssertion("assert_only_queries", targets, tables, count=count, only=True, matching=matching)
 
 
 def assert_writes(
@@ -125,10 +124,12 @@ def assert_only_writes(
 ) -> _QueryAssertion:
     """Like assert_writes, and every write is to a listed table or matches a
     listed pattern. Reads are ignored, those inside a write included. Give a
-    table a (0, None) count to allow it without requiring it."""
-    _refuse_matching("assert_only_writes", matching)
+    table a (0, None) count to allow it without requiring it. ``matching``
+    narrows first, as in assert_only_queries."""
     count = _count(exactly, at_least, at_most)
-    return _QueryAssertion("assert_only_writes", targets, tables, count=count, only=True, writes=True)
+    return _QueryAssertion(
+        "assert_only_writes", targets, tables, count=count, only=True, writes=True, matching=matching
+    )
 
 
 def assert_n_plus_one(
@@ -181,16 +182,6 @@ def _counts(name, tables):
                 f"To count a table of that name, use a dict: {name}({{{keyword!r}: {count!r}}})"
             )
     return tables
-
-
-def _refuse_matching(name, matching):
-    """Narrowed, "only" would let through whatever doesn't match."""
-    if matching is not None:
-        pattern = matching if is_pattern(matching) else re.compile(re.escape(matching))
-        raise ValueError(
-            f"{name} can't be narrowed with matching; to also allow queries matching a pattern, "
-            f"list it as a target: {name}(..., {_literal(pattern)})"
-        )
 
 
 def _key(target):
@@ -523,17 +514,18 @@ class _QueryAssertion(_Assertion):
         """What the block should query: "the database", or the targets, then
         the narrowing, then the count."""
         matching = f" matching {self.pattern!r}" if self.pattern is not None else ""
+        counting = f", counting queries{matching}" if matching else ""
         if not self.expected:
             count = f" {_phrase(self.total)}" if self.total is not None else ""
             return f"the database{matching}{count}"
         if all(count is None for count in self.expected.values()):
-            return f"{F.sentence((repr(k) for k in self.expected), joiner)}{matching}"
-        if len(self.expected) == 1:
+            # "only 'users' matching 'x'" would read as allowing those
+            return f"{F.sentence((repr(k) for k in self.expected), joiner)}{counting if self.only else matching}"
+        if len(self.expected) == 1 and not self.only:
             key, count = next(iter(self.expected.items()))
             return f"{key!r}{matching} {_phrase(count)}"
 
         words = [f"{key!r} {_phrase(count)}" for key, count in self.expected.items()]
-        counting = f", counting queries{matching}" if self.pattern is not None else ""
         return f"{F.sentence(words, joiner)}{counting}"
 
 

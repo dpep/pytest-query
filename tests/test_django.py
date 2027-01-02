@@ -185,6 +185,21 @@ def test_a_write_counts_only_the_table_it_writes(user):
         Order.objects.filter(user__name="ada").update(total=0)
 
 
+def test_only_narrowed_by_matching_judges_only_what_matches(user):
+    with assert_only_queries(Order, matching="UPDATE"), assert_only_writes({Order: 1}, matching="UPDATE"):
+        checkout(user)  # which also inserts a payment
+
+    message = (
+        r"expected block to only query 'orders', counting queries matching 'INSERT'\n"
+        r"  orders: 1 \(ok\)\n"
+        r"  payments: 1 \(not listed\)\n"
+    )
+    with fails(message), assert_only_queries(Order, matching="INSERT"):
+        checkout(user)
+    with fails(r"  orders: 0 \(expected at least 1 time\)\n"), assert_only_queries(Order, matching="INSRT"):
+        checkout(user)
+
+
 def test_only_writes(user):
     with assert_only_writes(Order, "payments"):  # and reads users
         checkout(user)
@@ -548,12 +563,8 @@ def test_refusals():
         assert_no_queries({"users": 0})
     with pytest.raises(ValueError, match=r"needs at least one table"):
         assert_only_queries()
-    with pytest.raises(ValueError, match=r"list it as a target: assert_only_queries\(\.\.\., re\.compile\('x'\)\)"):
-        assert_only_queries("users", matching="x")
     with pytest.raises(ValueError, match=r"needs at least one table or pattern; use assert_no_writes\(\)"):
         assert_only_writes()
-    with pytest.raises(ValueError, match=r"list it as a target: assert_only_writes\("):
-        assert_only_writes("users", matching="x")
     with pytest.raises(ValueError, match=r"exclude needs at least one"):
         assert_no_n_plus_one(exclude=[])
     with pytest.raises(TypeError, match=r"expected a str or compiled regex"):
