@@ -16,6 +16,16 @@ expected block not to cause N+1 queries, but found 1:
 
 `found 1` is the number of N+1s; `2x` is how often that one query ran.
 
+The lines under it are your code, nearest first. When a library ran the query,
+such as a serializer loading a relation, its line comes before yours:
+
+```
+  3x SELECT "shop_post"."id", "shop_post"."user_id", "shop_post"."title" FROM "shop_post" WHERE "shop_post"."user_id" = ?
+      from rest_framework/serializers.py:737 in to_representation
+           app/middleware.py:24 in __call__
+           tests/test_users.py:8 in test_users
+```
+
 Preload, and it passes:
 
 ```python

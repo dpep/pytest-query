@@ -31,7 +31,7 @@ class Query:
     _many: bool = False  # an executemany: params is its rows
     _run: int | None = None  # the request or task it ran in, as an id; None outside one
     # the nearest frame outside the ORM: tells apart library lines that query under one line of yours
-    _issuer: tuple[str, int, str] | None = None
+    _issuer: str | None = None
 
     sql_without_comments: str = field(init=False)
     operation: str = field(init=False)

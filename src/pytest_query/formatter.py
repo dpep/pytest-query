@@ -39,9 +39,13 @@ def with_database(text, query, databases) -> str:
 
 
 def group(queries) -> str:
-    """An N+1 group: its size, the shared fingerprint and the full call site."""
+    """An N+1 group: its size, the shared fingerprint and the full call site,
+    from the library line that asked for it, if one did."""
     first = queries[0]
-    return entry(f"  {len(queries)}x {first.fingerprint}", first._call_stack)
+    frames = first._call_stack
+    if first._issuer and first._issuer not in frames:
+        frames = (first._issuer, *frames)
+    return entry(f"  {len(queries)}x {first.fingerprint}", frames)
 
 
 def line(query, databases=False, me=None) -> str:
