@@ -35,7 +35,7 @@ def test_a_deferred_column_is_not_read_until_it_is_used(user, field):
 
 
 def test_a_failure_names_the_field(user):
-    message = r"expected block not to query User\.name, but 1 of 2 queries did\n  - .*\n.*\n  \* SELECT"
+    message = r"expected block not to query User\.name, but 1 of 2 queries did\n(?s:.*)  \* SELECT"
     with pytest.raises(AssertionError, match=message), assert_no_queries(User.name):
         User.objects.count()
         User.objects.get()

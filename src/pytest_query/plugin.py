@@ -1,9 +1,10 @@
 """pytest plugin: queries to ignore, for the run (the ``ignore_queries`` ini
-option) or for one test (the ``ignore_queries`` marker)."""
+option) or for one test (the ``ignore_queries`` marker), and how much a failure
+lists."""
 
 import pytest
 
-from . import capture
+from . import capture, formatter
 from .errors import hide_own_errors
 
 __tracebackhide__ = hide_own_errors
@@ -14,6 +15,7 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    formatter.verbosity = config.get_verbosity()
     config.addinivalue_line(
         "markers", "ignore_queries(*patterns): don't count queries containing a str or matching a regex"
     )
