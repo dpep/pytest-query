@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A `matching=` str that matches nothing is refused if only case, quotes,
+  spacing or a misspelled keyword keep it from matching a query the block made,
+  such as `"for update"` or `"UPDTE"`. A negative assertion that passed because of
+  one now raises a `ValueError` that shows the query's text.
 - `assert_only_queries` and `assert_only_writes` take `matching=`, to judge only
   the queries that match: `assert_only_queries(Account, matching="FOR UPDATE")`
   checks that only accounts are locked.
