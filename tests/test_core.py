@@ -74,6 +74,15 @@ def test_queries_with_no_call_site_of_yours_can_be_an_n_plus_one():
     assert len(Queries([query, query]).n_plus_ones) == 1
 
 
+def test_n_plus_ones_after_writes_are_the_repeated_writes():
+    read = Query("SELECT * FROM posts WHERE id = 1")
+    write = Query("UPDATE posts SET title = (SELECT name FROM users WHERE id = 1)")
+    queries = Queries([read, read, write, write])
+    assert queries.n_plus_ones == [[read, read]]
+    assert queries.writes.n_plus_ones == [[write, write]]
+    assert queries.writes.n_plus_ones[0].tables == ["posts"]
+
+
 def test_each_level_of_a_recursion_shares_a_call_stack():
     main, walk = "a.py:9 in main", "a.py:2 in walk"
     levels = [Query("SELECT * FROM posts WHERE id = 1", stack=(*[walk] * depth, main)) for depth in (1, 2)]

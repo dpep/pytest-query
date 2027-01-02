@@ -48,3 +48,28 @@ counts `BEGIN` and `COMMIT`. pytest-query leaves those out too, and the failure
 doesn't mention them.
 
 A count can go up instead: queries on other databases and threads count here.
+
+
+## Comparing two sizes
+
+A test that compares the query count for one row against several is checking
+that nothing runs per row. `assert_no_n_plus_one(writes=True)` checks that in one
+run, and shows the line that repeats:
+
+```python
+with assert_no_n_plus_one(writes=True):
+    post(ids[:4])
+```
+
+Where code repeats a query a fixed number of times, keep comparing counts:
+
+```python
+with capture_queries() as one:
+    post(ids[:1])
+with capture_queries() as four:
+    post(ids[1:5])
+assert len(one) == len(four)
+```
+
+Give each run its own rows, and run the code once beforehand if it fills a cache,
+such as Django's for content types.

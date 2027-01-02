@@ -50,7 +50,8 @@ recurses and queries at each level.
 
 The same lookup on two different lines isn't an N+1, whether the lines are yours
 or a library's: Django's admin counts a changelist's rows from two places, one
-query each. Neither are writes, which are often repeated on purpose.
+query each. Neither are writes, which are often repeated on purpose, unless you
+[ask for them](#repeated-writes).
 
 Queries with no frame of your code, such as a generic view's template under a
 live server, share an empty call stack, so repeats of one in a request, from the
@@ -82,6 +83,39 @@ with assert_no_n_plus_one(exclude=re.compile(r"\bOFFSET\b")):
     for page in range(3):
         list(User.objects.order_by("id")[page * 2 : page * 2 + 2])
 ```
+
+
+## Repeated writes
+
+For a bulk endpoint, `writes=True` also fails on a write repeated from the same
+call stack, such as a `save()` for each row:
+
+```python
+with assert_no_n_plus_one(writes=True):
+    client.post("/members/bulk", {"ids": ids[:4]})
+```
+
+```
+expected block not to cause N+1 reads or writes, but found 1:
+  4x INSERT INTO "team_member" ("user_id") VALUES (?) RETURNING "team_member"."id"
+      from team/views.py:12 in bulk_add
+```
+
+`bulk_create`, `bulk_update` and a queryset's `update()` are one query for all
+the rows, so they pass.
+
+Targets and `exclude=` go by the table written, not ones the write reads.
+`exclude=AuditLog` allows a log entry for each row.
+
+- **Update the same columns on each row.** `save(update_fields=...)` with
+  different fields runs different SQL, which isn't a repeat.
+- **Any loop counts, even one that doesn't grow with the rows,** such as one that
+  always writes the same two settings, or a `bulk_create` split by `batch_size`.
+  Leave out its table, or
+  [compare two sizes](comparison.md#comparing-two-sizes).
+- **SQLAlchemy on SQLite inserts row by row** when it needs the generated ids
+  back, so one `flush()` of several new objects is flagged. On Postgres it's one
+  `INSERT`.
 
 
 ## Pinning a known N+1

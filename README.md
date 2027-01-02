@@ -160,7 +160,8 @@ with assert_n_plus_one(Post):
 ```
 
 Both take targets, to ask only about N+1s on those. To allow a known N+1 and
-guard the rest, use `exclude=`. The [N+1 guide](https://github.com/dpep/pytest-query/blob/main/docs/n-plus-one.md) has the
+guard the rest, use `exclude=`. For bulk code, `assert_no_n_plus_one(writes=True)`
+also fails on a write made once per row. The [N+1 guide](https://github.com/dpep/pytest-query/blob/main/docs/n-plus-one.md) has the
 exact rule, and how it treats pagination, requests and tasks.
 
 

@@ -7,7 +7,14 @@ from django.db import connection
 from sqlalchemy import ForeignKey, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship
 
-from pytest_query import assert_n_plus_one, assert_only_queries, assert_only_writes, assert_queries, capture_queries
+from pytest_query import (
+    assert_n_plus_one,
+    assert_no_n_plus_one,
+    assert_only_queries,
+    assert_only_writes,
+    assert_queries,
+    capture_queries,
+)
 from tests.django_app.models import User
 
 pytestmark = pytest.mark.skipif(connection.vendor != "postgresql", reason="needs TEST_DB=postgres")
@@ -60,7 +67,8 @@ def test_sqlalchemy_psycopg():
     engine = create_engine("postgresql+psycopg://")
     with engine.connect() as conn, Session(conn) as session:
         Base.metadata.create_all(conn)
-        with assert_only_writes({Shelf: 1, Item: 1}):  # many rows, in one INSERT ... SELECT FROM (VALUES ...)
+        # many rows, in one INSERT ... SELECT FROM (VALUES ...)
+        with assert_only_writes({Shelf: 1, Item: 1}), assert_no_n_plus_one(writes=True):
             session.add_all([Shelf(label="a", items=[Item(), Item()]), Shelf(label="b", items=[Item()])])
             session.flush()
         session.expunge_all()

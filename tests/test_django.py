@@ -291,6 +291,45 @@ def test_no_repeats_explained(users):
         User.objects.filter(pk=1).first()
 
 
+def test_repeated_writes(users):
+    def rename():
+        for post in Post.objects.all():
+            post.title = "bye"
+            post.save()
+
+    with assert_no_n_plus_one():  # writes don't count unless asked for
+        rename()
+    message = (
+        r"not to cause N\+1 reads or writes, but found 1:\n  3x UPDATE \"posts\".*\n      from tests/test_django\.py:"
+    )
+    with fails(message), assert_no_n_plus_one(writes=True):
+        rename()
+    with fails(r"found 1:\n  3x SELECT"), assert_no_n_plus_one(writes=True):  # reads still do
+        for u in users:
+            list(u.posts.all())
+
+
+def test_bulk_writes_are_not_repeated_writes(users):
+    with assert_no_n_plus_one(writes=True):
+        posts = Post.objects.bulk_create([Post(user=u, title="new") for u in users])
+        for n, post in enumerate(posts):
+            post.title = str(n)
+        Post.objects.bulk_update(posts, ["title"])
+        Post.objects.update(title="same")
+        User.objects.all().delete()
+
+
+def test_repeated_writes_narrow_by_the_table_written(users):
+    def publish():
+        for u in users:  # each UPDATE reads users
+            Post.objects.filter(user__name=u.name).update(title="bye")
+
+    with assert_no_n_plus_one(User, writes=True), assert_no_n_plus_one(exclude=Post, writes=True):
+        publish()
+    with fails(r"N\+1 reads or writes on 'posts'"), assert_no_n_plus_one(Post, exclude=User, writes=True):
+        publish()
+
+
 # --- capture_queries ------------------------------------------------------
 
 
